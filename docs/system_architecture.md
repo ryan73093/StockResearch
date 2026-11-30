@@ -338,7 +338,7 @@ flowchart LR
 | `research/numbers.py` | 每個策略的固定編號＝第一次登錄的試驗編號；實驗帳戶 E1、E2…（2026-10-28）；任何一次重跑的試驗號也找得回規則（`spec_of_run`，2026-11-15） |
 | `research/short_name.py` | 規則的短名（表格用；完整名稱在規則頁），樣板 `{{ name\|short }}`（2026-11-15，D-046 第 9 項） |
 | `dashboard/v2.py` 的 `start_view`、`month_view`、`orders_view` | 首頁「從這裡開始」（六步各一個數字、今天的狀態，背景預先算好）、每月名單加兩種錢、今天的盤後單的狀態與預設清單（2026-11-15） |
-| `dashboard/templates/v2/_nav.html` 的 `nav_sections` | 全站導覽的唯一清單，依研究的類型分類（策略研究、每天的單、模型與訊號、市場、問與紀錄、我的帳戶、系統與文件）；側欄、手機底部列、`/menu`、頁內的同類頁列都讀它（2026-11-17，D-047） |
+| `dashboard/templates/v2/_nav.html` 的 `nav_sections` | 全站導覽的唯一清單，依研究的類型分類（策略研究、每天的單、模型與訊號、市場、問與紀錄、學習、我的帳戶、系統與文件）；側欄、手機底部列、`/menu`、頁內的同類頁列都讀它（2026-11-17，D-047） |
 | `scripts/preview-site.py`、`scripts/ui-table-sweep.js` | 改介面用：5055 的原始碼預覽（只讀、不動服務）；量每張表有沒有超出卡片（2026-11-15） |
 | `research/charts.py`、`research/distribution.py`、`research/progress.py`、`research/checks.py`、`research/eras.py` | 研究總覽儀表板：桌面與手機各一份的線圖與長條圖；最後的錢的分佈圖（每一類一列）；研究成長的時間線；大搜尋的漏斗與正確性核對；同一規則分時期比 0050 |
 | `research/issues.py`、`research/issue_notes.py`、`research/history/issues_data.py` | 議題追蹤（主導覽第六項，2026-10-27／28）：每個議題一個專案（指標、警示線、告警線、來源）、手寫判讀（燈號變了 7 天內重寫）、公開資料下載（SEC、實價登錄等）；worker 每天 18:20 更新 |
@@ -350,6 +350,7 @@ flowchart LR
 | `research/rl_select.py`、`research/rl_holdings.py` | RL 第十、十一版（2026-11-27）：把規則當動作，每月底挑 20 個規則；第十一版先用引擎的 `daily_rankings` 算出每個子規則每個月底要持有的名單（`rl/holdings/lists-*.jsonl`），再給機器人持股的 12 個特徵。離線、不用顯示卡；名單一個程序約佔 7.7 GB，流程只開 2 個 |
 | `research/model_deep2.py` 的 `LARGE`、`PRETRAINED`、`Pretrainer` | 大型 Transformer（2026-11-26～27）：dl-5.0.0／5.1.0（492 萬、1,457 萬個參數）、dl-5.2.0（一輪看四次保留期）、dl-6.0.0（先不用標籤預訓練）；每輪歸還顯示卡記憶體（`_give_back`）、每折記尖峰（`gpu_gb`）；流程 `deeplarge`、`deeppre`、`deepfine` 共用一張顯示卡、依序跑 |
 | `research/pool.py` 的 `data_stopped`、`stale_data` | 付費方案到期後，讀停更資料的規則不判 T0（2026-11-27，`docs/trading_rules.md` §7） |
+| `learning/`、`dashboard/learn.py`、`static/js/learn.js` | 每日財經課（2026-11-30，D-062）：`learning/syllabus.py` 16 個單元 155 天的課表、`learning/lessons/d<天>.md` 每天一課（第 1 天 `learning/lessons/d001.md`）（寫法 `learning/FORMAT.md`）、`learning/lessons.py` 檢查每一課的格式與讀者的進度（`instance/learning/progress.json`）；網頁 `/learn`、`/learn/<天>`，`learn.js` 在瀏覽器把課文畫成圖（折線、長條、圓餅、K 線與均線、RSI、MACD、KD 等副圖照標準公式現算）、流程、測驗與提示框；CLI `python -m quant_platform.learning check` |
 | `research/forced_followup.py` | 前向帳戶每筆「不再符合選股條件」的賣出，之後 20／60 個交易日比留著的持股多賺或少賺 |
 | `research/reproduce_check.py` | 每週日抽樣重算選手池的結果，核對重算得出來（2026-10-28 重現性漏洞之後） |
 | `scripts/stop-research.ps1` | 停研究流程：只結束核對過的程序，紀錄標「stopped」與原因（2026-11-03） |

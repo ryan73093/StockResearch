@@ -2437,4 +2437,8 @@ def create_v2_blueprint(dependencies) -> Blueprint:
             modified=f"{modified:%Y-%m-%d}",
         )
 
+    # 2026-11-30 (使用者：每天 15 分鐘的財經課): /learn — dashboard/learn.py
+    from quant_platform.dashboard.learn import register_learn_routes
+    register_learn_routes(blueprint, dependencies)
+
     return blueprint
