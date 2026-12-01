@@ -2,6 +2,17 @@
 
 每輪交付一筆，最新在最上方。記錄目標、做法、測試結果、證據、commit 與回復方式。v3.9 以前的研究平台版本紀錄見 [`docs/archive/module-status-v2.7-v3.9.md`](docs/archive/module-status-v2.7-v3.9.md)。
 
+## 2026-12-01 22:55 — 每日財經課搬到每日知識閱讀器，這裡拿掉（使用者 12/1，D-063）
+
+- 起因：使用者在每日知識閱讀器的對話要「把 Stock Research 裡面的財經學習模組課程給搬到這裡」，搬完後被問這裡的 `/learn` 要不要拿掉，回答「對 直接拿掉 同學習平台在這裡」。
+- 搬去哪：155 課原樣搬到閱讀器（reader.pimi-sunsun.com 的「財經課程」，和新的「AI 時代課程」放在一起；閱讀器的開發歷程有紀錄）。課文的「在這個平台上」連結在閱讀器裡開到 stockresearch.pimi-sunsun.com。這裡沒有人記過進度（`instance/learning/progress.json` 不存在），沒有進度要搬。
+- 做了什麼：拿掉 `learning/` 套件（課表、155 課、格式檢查）、`dashboard/learn.py`、`v2/learn.html`、`static/js/learn.js`、`v2.css` 的課程樣式、導覽的「學習」一類與 `book` 圖示、`pyproject.toml` 的課文打包、`tests/test_learning.py`；這些檔都還原成 3d768ef 之前的樣子（之後沒有別的 commit 動過它們）。舊的 `/learn`、`/learn/<天>` 轉到閱讀器的「財經課程」（`v2.py` 的 `learn_moved`）。
+- 文件：決定登記簿 D-063（取代 D-062，D-062 最後加「已被 D-063 取代」）；`REQUIREMENTS.md`、`docs/rules/ui.md`、`docs/system_architecture.md`、`docs/user-guide.md` 各改一句。
+- 測試：`test_docs_guard.py`、`test_dashboard_v2.py`（新增：`/learn` 轉到閱讀器、全部頁沒有「每日財經課」）、`test_user_guide.py`：72 passed；全套沒有跑。
+- 驗收：原始碼預覽（5055）看過 1366 px 側欄、1024 px 圖示側欄、375 px「全部」頁：沒有「學習」、沒有水平捲動、主控台沒有錯誤；`/learn` 與 `/learn/64` 都 302 到閱讀器。
+- 部署：還沒有。12/1 22:47 正在跑兩個研究流程（前向買單的分 K 預計 12/02 20:17、每月滾動挑策略預計 12/02 18:04），22:45 的模型重訓也在時段內；上線的網站在下次部署前仍有舊的 `/learn`。
+- 回復：`git revert` 這個 commit 再部署；課文在 3d768ef 也還在。
+
 ## 2026-11-30 23:45 — 每日財經課：155 天、一天 15 分鐘的財經課程（使用者 11/30，D-062）
 
 - 起因：使用者要一個專門學習用的課程模組——做這個系統應該具備的財經知識，技術分析、總經、經濟學、投資心理學、短線長線、各種指標的意思，每天讀 15 分鐘、要有範例圖文表格、不要讓人想睡覺。

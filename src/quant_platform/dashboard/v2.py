@@ -60,6 +60,7 @@ from quant_platform.research.reports import latest_reports, latest_stats, report
 logger = logging.getLogger(__name__)
 TAIPEI = ZoneInfo("Asia/Taipei")
 WEEKDAYS = "一二三四五六日"
+READER_COURSE = "https://reader.pimi-sunsun.com/#learn-finance"    # where the daily finance course went (D-063)
 def _asset_version() -> str:
     """Follows the stylesheet's content, so a browser fetches the new one after every deploy that changes it
     (2026-10-09: a fixed "2.5.3" kept serving the cached sheet)."""
@@ -2437,8 +2438,11 @@ def create_v2_blueprint(dependencies) -> Blueprint:
             modified=f"{modified:%Y-%m-%d}",
         )
 
-    # 2026-11-30 (使用者：每天 15 分鐘的財經課): /learn — dashboard/learn.py
-    from quant_platform.dashboard.learn import register_learn_routes
-    register_learn_routes(blueprint, dependencies)
+    # 2026-12-01 (使用者：直接拿掉，學習平台在這裡; D-063): the daily finance course lives in the reader now
+    # (reader.pimi-sunsun.com «財經課程»); an old /learn link opens it there.
+    @blueprint.get("/learn")
+    @blueprint.get("/learn/<int:day>")
+    def learn_moved(day: int | None = None):
+        return redirect(f"{READER_COURSE}/{day}" if day else READER_COURSE)
 
     return blueprint

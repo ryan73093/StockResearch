@@ -264,6 +264,14 @@ def test_market_overview_has_its_own_entry(client):
     assert 'href="/stock" aria-current="page"' in client.get("/stock").get_data(as_text=True)
 
 
+def test_the_finance_course_moved_to_the_reader(client):
+    # 2026-12-01 (D-063): no 學習 here any more; an old link opens the reader's 財經課程
+    assert client.get("/learn").headers["Location"] == "https://reader.pimi-sunsun.com/#learn-finance"
+    assert client.get("/learn/12").headers["Location"] == "https://reader.pimi-sunsun.com/#learn-finance/12"
+    menu = client.get("/menu").get_data(as_text=True)
+    assert "每日財經課" not in menu and 'href="/learn"' not in menu
+
+
 def test_the_stylesheet_url_changes_with_its_content():
     import hashlib
     from pathlib import Path

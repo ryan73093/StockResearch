@@ -25,8 +25,7 @@
    caption), the icon rail (tablets: the items with an icon), the phone's bottom bar (``phone_bar``), the phone's
    「全部」page (/menu) and the row of sibling pages inside a page (v2/_research_tabs.html).
    Item: (key, label, href, icon or '', one line on what the page answers). ``key`` is what a page is known by:
-   'r:<research_tab>' for a research page, else its ``active_nav`` ('live' for /market/live).
-   2026-11-30 (使用者：做這個系統應該具備什麼知識，每天讀 15 分鐘): 學習 › 每日財經課, a kind of its own. #}
+   'r:<research_tab>' for a research page, else its ``active_nav`` ('live' for /market/live). #}
 {% set nav_sections = [
   ('', [
     ('today', '首頁', '/', 'today', '這個平台在做什麼、研究走到哪一步、今天的狀態'),
@@ -58,9 +57,6 @@
     ('r:hypothesis', 'AI 假設檢驗', '/research?tab=hypothesis', '', '寫一個選股想法，平台實際跑一次'),
     ('r:jobs', '執行中的程式', '/research?tab=jobs', '', '正在跑的研究程式與進度'),
     ('r:legacy', '舊設計紀錄', '/research?tab=legacy', '', '2026-10-04 以前的研究，備查'),
-  ]),
-  ('學習', [
-    ('learn', '每日財經課', '/learn', 'book', '每天 15 分鐘、155 天：市場、經濟、財報、技術分析、指標、籌碼、量化、心理'),
   ]),
   ('我的帳戶（上線以後）', [
     ('holdings', '持倉', '/holdings', 'holdings', '你自己真的買賣的帳戶'),
