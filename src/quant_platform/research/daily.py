@@ -4840,6 +4840,34 @@ def focus_twins(base: DailyRule, trial: int) -> list[DailyRule]:
                      hold="trend")]
 
 
+FOCUS_HOLD = 120         # sessions: where the top 20's edge ends (results.md「訊號能看多遠」); one number, not swept
+
+
+def focus_long_twins(base: DailyRule, trial: int) -> list[DailyRule]:
+    """2026-12-04 (docs/research/results.md「更正：focus (b) 其實沒有抱久」, written before the run): ``base`` deciding once a
+    month and holding at least FOCUS_HOLD sessions, with its own number of picks and with FOCUS_TOP. focus's (b) twin
+    (monthly, kept above the 20-session average) kept a stock 3 sessions and a third of the account in cash."""
+    long = {"check": "monthly", "hold": "days", "min_hold": FOCUS_HOLD}
+    few = {"top": FOCUS_TOP, "industry_cap": FOCUS_CAP if base.industry_cap else 0.0}
+    return [_variant(base, f"每月決定、至少抱 {FOCUS_HOLD} 天（#{trial} 的設定）", **long),
+            _variant(base, f"只抱 {FOCUS_TOP} 檔、每月決定、至少抱 {FOCUS_HOLD} 天（#{trial} 的設定）", **long, **few)]
+
+
+def focus_long_pairs() -> list[tuple[int, DailyRule, list[DailyRule]]]:
+    return [(trial, base, focus_long_twins(base, trial)) for trial, base, _ in focus_pairs()]
+
+
+def focus_long_batch() -> list[DailyRule]:
+    """The long twins of the 44 BETA_GUARD rules, each rule once (focus ran the 44 themselves to 2026-10-31)."""
+    seen, output = set(), []
+    for _, _base, twins in focus_long_pairs():
+        for rule in twins:
+            if rule.rule_hash not in seen:
+                seen.add(rule.rule_hash)
+                output.append(rule)
+    return output
+
+
 def cash_veto_batch() -> list[DailyRule]:
     """2026-11-20 (docs/research/results.md「不買現金獲利最差的五分之一」, written before the run): the 44 BETA_GUARD
     rules with no new buy in the fifth with the least operating cash flow for their assets (exclude "c1")."""
@@ -7342,3 +7370,4 @@ BATCHES["bear16"] = us_hot_twins_rest                # 2026-12-04
 BATCHES["month_end_a"] = lambda: month_end_half(0)   # 2026-12-04
 BATCHES["month_end_b"] = lambda: month_end_half(1)
 BATCHES["focus"] = focus_batch                    # 2026-12-04
+BATCHES["focus2"] = focus_long_batch
