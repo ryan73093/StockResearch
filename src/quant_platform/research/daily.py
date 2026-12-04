@@ -4807,7 +4807,20 @@ FOCUS_CAP = 0.4          # at most 2 of the 5 from one industry (0.3 would leave
 def focus_batch() -> list[DailyRule]:
     """2026-12-04 (使用者：為什麼別人實際用經驗去做操作都有不錯的表現；docs/research/results.md「只抱 5 檔、抱久一點」, written
     before the run): the 44 BETA_GUARD rules each (a) holding FOCUS_TOP picks, and (b) holding them, deciding once a
-    month and keeping a holding out of the keep zone while it is above its 20-session average."""
+    month and keeping a holding out of the keep zone while it is above its 20-session average. The 44 rules themselves
+    come first: RECENT_END moved to 2026-10-31 the day this was written, and a twin is judged against its own rule over
+    the same days. Twins that are the same rule (two of the 44 differing only in what a twin sets) run once."""
+    seen, output = set(), []
+    for _, base, twins in focus_pairs():
+        for rule in (base, *twins):
+            if rule.rule_hash not in seen:
+                seen.add(rule.rule_hash)
+                output.append(rule)
+    return output
+
+
+def focus_pairs() -> list[tuple[int, DailyRule, list[DailyRule]]]:
+    """(the trial, its rule, its two twins) for each of the 44 BETA_GUARD rules."""
     from quant_platform.research.registry import TrialRegistry
 
     research = Path("instance") / "research"
@@ -4815,7 +4828,7 @@ def focus_batch() -> list[DailyRule]:
     output = []
     for trial in (trial for group in BETA_GUARD.values() for trial in group):
         base = DailyRule.model_validate(_json_load(research / "reports" / records[trial].report_file)["spec"])
-        output.extend(focus_twins(base, trial))
+        output.append((trial, base, focus_twins(base, trial)))
     return output
 
 
