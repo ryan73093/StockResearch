@@ -456,6 +456,7 @@ D-001～D-042 是 2026-11-11 從當時的 `AGENTS.md`（commit 97dfb7d）逐字�
 - 決定內容（助理的整理）：
   1. 研究跑出來的大檔（大搜尋的陣列與快篩結果、測試的暫存資料夾）放 `D:\StockResearch-data`。已完成的搜尋資料夾搬過去、原位置留連結（junction），程式的路徑不變（`build/move_to_d.ps1`：先複製、核對檔數與大小才刪 C 槽的）；測試的暫存直接寫到 D 槽（`scripts/run-tests.ps1`，可用 `STOCKRESEARCH_BULK_DIR` 改）。正在用的搜尋資料夾等跑完再搬，之後整個 `instance\research\scans` 換成連到 D 槽。
   2. 取代 D-026 對 D 槽的部分：這類資料放 D 槽不用再問；資料庫、服務、程式碼的位置不變，其他磁碟或外部空間仍要先問。
+- 2026-12-04 補做第 1 項最後一句：C 槽又掉到 22 GB（系統分頁檔長到 57 GB），助理問「等重跑完由你重開機」或「把搜尋結果搬到 D 槽」，使用者選「改搬資料到 D 槽」。11/21 以後跑完、還留在 C 槽的 8 個搜尋資料夾（19.0 GB）照 `build/move_to_d.ps1` 搬完，整個 `instance\research\scans` 換成一個連到 `D:\StockResearch-data\scans` 的連結（`build/scans_to_d.ps1`）：新的搜尋從第一個檔就寫在 D 槽，不用再事後搬。分頁檔與重開機沒有動。
 
 ## D-054 舊的資料庫備份搬到 D 槽
 
