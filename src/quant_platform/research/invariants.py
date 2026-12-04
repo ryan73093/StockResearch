@@ -635,7 +635,7 @@ def run(research: str | Path, today: date, backups: Path | None = None,
     checks.append(_check("選手池的回測終點是當月的截止日", "docs/system_review_2026-11-10.md 根本原因 3：RECENT_END 寫死",
                          daily_module.RECENT_END == wanted_end,
                          wanted_end.isoformat() if daily_module.RECENT_END == wanted_end else
-                         f"回測終點 {daily_module.RECENT_END}，當月截止日 {wanted_end}：改 daily.RECENT_END 並部署（選手池會跑新的一個月）"))
+                         f"回測終點 {daily_module.RECENT_END}，當月截止日 {wanted_end}：改 daily.RECENT_END 並部署，再啟動 monthend_a、monthend_b 把選手池重跑到新的終點（不會自己重跑）"))
     # 2026-11-12: with no channel every failure notification ended as "disabled" — red until LINE or the mail is set
     try:
         channel = notification_channel()
