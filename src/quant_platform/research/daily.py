@@ -6965,6 +6965,54 @@ def rerun_half(part: int) -> list:
     return [rule for rule in rerun_all_batch() if int(rule.rule_hash[-1], 16) % 2 == part]
 
 
+def behind_month(items: list[tuple[int, str, str]], end: str) -> list[int]:
+    """Trials whose result ends on another day than ``end``, the passing tiers first, then by number.
+    ``items``: (trial, the result's end, its tier)."""
+    late = [(tier_name not in PASSING_TIERS, trial) for trial, ended, tier_name in items if ended != end]
+    return [trial for _later, trial in sorted(late)]
+
+
+def month_end_batch() -> list:
+    """2026-12-04 (RECENT_END moved from 9/30 to 10/31, three days late): every 100%-stock rule and blend whose latest
+    result ends before RECENT_END, run to it — the rules that pass first, so a stop leaves the ones the lists and the
+    comparisons read done. New inputs (the fingerprints are cut at RECENT_END), so new trials; one already run to it is
+    left out, so the batch can be started again. Rules holding 0050 and blends of more than four are left out, as
+    ``rerun_all_batch`` does."""
+    from quant_platform.research.blend import parse_spec
+    from quant_platform.research.categories import uses_0050
+    from quant_platform.research.registry import TrialRegistry, newest
+
+    research = Path("instance") / "research"
+    latest = newest(TrialRegistry(research / "trials.jsonl").records(),
+                    lambda record: record.kind == "candidate" and record.period == "recent")
+    by_trial = {record.trial_id: record for record in latest.values()}
+    items = []
+    for record in by_trial.values():
+        try:
+            grade = tier(record.metrics)[0]
+        except (KeyError, TypeError, ValueError):
+            grade = ""
+        items.append((record.trial_id, str((record.metrics or {}).get("end")), grade))
+    rules = []
+    for trial in behind_month(items, RECENT_END.isoformat()):
+        try:
+            spec = _json_load(research / "reports" / by_trial[trial].report_file)["spec"]
+            if uses_0050(spec):
+                continue
+            rule = parse_spec(spec)
+        except (OSError, ValueError, KeyError):
+            continue
+        if getattr(rule, "kind", None) == "blend" and len(rule.sleeves) > 4:
+            continue
+        rules.append(rule)
+    return rules
+
+
+def month_end_half(part: int) -> list:
+    """``month_end_batch`` split in two by the rule's hash, as ``rerun_half``."""
+    return [rule for rule in month_end_batch() if int(rule.rule_hash[-1], 16) % 2 == part]
+
+
 def branchfix_batch() -> list:
     """2026-11-19: every latest 100%-stock rule and blend reading LEAK_20261119, run again once the branch signals are
     rebuilt with the coverage known at the time and models K, L, M, O, P and Q are retrained (new inputs: new trials)."""
@@ -7265,4 +7313,6 @@ BATCHES["smctiming"] = smc_timing_batch
 BATCHES["smcmarket"] = smc_market_batch
 BATCHES["modelw"] = model_w_batch
 BATCHES["modelx"] = model_x_batch                 # 2026-11-26
+BATCHES["month_end_a"] = lambda: month_end_half(0)   # 2026-12-04
+BATCHES["month_end_b"] = lambda: month_end_half(1)
 BATCHES["focus"] = focus_batch                    # 2026-12-04
