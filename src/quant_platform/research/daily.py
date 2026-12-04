@@ -6699,6 +6699,31 @@ def us_hot_twins_sample() -> list:
     return us_hot_sample(items, set())
 
 
+def us_hot_twins_rest() -> list:
+    """2026-12-04 (docs/research/results.md「空頭防護第十六版」, written before the run): the same twin for every other
+    latest passing single rule with the half guard — the sample of bear15 passed; a twin whose settings are registered
+    (bear14's, bear15's) is left out. Run after the pool is at RECENT_END, so each twin has its original's result over
+    the same days."""
+    import json as _json
+
+    from quant_platform.research.registry import TrialRegistry, newest
+
+    research = Path("instance") / "research"
+    latest = newest(TrialRegistry(research / "trials.jsonl").records(),
+                    lambda record: record.kind == "candidate" and record.period == "recent")
+    items = []
+    for record in latest.values():
+        if tier(record.metrics or {})[0] not in PASSING_TIERS or (record.metrics or {}).get("end") != RECENT_END.isoformat():
+            continue
+        try:
+            spec = _json.loads((research / "reports" / record.report_file).read_text(encoding="utf-8"))["spec"]
+        except (OSError, ValueError, KeyError):
+            continue
+        if spec.get("kind") != "blend" and spec.get("vol_scale") == "taiex_half":
+            items.append((record.trial_id, record.spec_hash, spec))
+    return us_hot_sample(items, set(latest), count=len(items))
+
+
 def bear11_batch() -> list:
     """2026-10-29 (空頭防護第十一版, written before the run): the 55 fixed rules with the half guard and half again while
     the rule's own half-guarded account fell behind 0050 (the same money) over the last year (BEAR_OWN_EXCESS). Graded
@@ -7313,6 +7338,7 @@ BATCHES["smctiming"] = smc_timing_batch
 BATCHES["smcmarket"] = smc_market_batch
 BATCHES["modelw"] = model_w_batch
 BATCHES["modelx"] = model_x_batch                 # 2026-11-26
+BATCHES["bear16"] = us_hot_twins_rest                # 2026-12-04
 BATCHES["month_end_a"] = lambda: month_end_half(0)   # 2026-12-04
 BATCHES["month_end_b"] = lambda: month_end_half(1)
 BATCHES["focus"] = focus_batch                    # 2026-12-04

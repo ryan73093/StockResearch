@@ -29,3 +29,12 @@ def test_the_draw_reads_no_result_is_the_same_again_and_leaves_registered_settin
     left = daily.us_hot_sample(items, {first[0].rule_hash}, 10)
     assert len(left) == 9 and first[0].rule_hash not in {rule.rule_hash for rule in left}
     assert daily.BATCHES["bear15"] is daily.us_hot_twins_sample
+
+
+def test_the_rest_takes_every_rule_and_leaves_registered_twins_out():
+    """2026-12-04 第十六版: every item, not a draw; a twin registered already (bear15's) is not made again."""
+    items = [(number, daily.DailyRule.model_validate(_spec(number)).rule_hash, _spec(number)) for number in range(12)]
+    done = daily.us_hot_sample(items, set(), 5)
+    rest = daily.us_hot_sample(items, {rule.rule_hash for rule in done}, count=len(items))
+    assert len(rest) == 7 and not {rule.rule_hash for rule in rest} & {rule.rule_hash for rule in done}
+    assert daily.BATCHES["bear16"] is daily.us_hot_twins_rest
