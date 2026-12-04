@@ -68,7 +68,7 @@ REGIME_START = date(2020, 10, 26)    # continuous trading (2020-03-23) and intra
 # 2026-10-27 (使用者 10/26：2015 到 2020 和 2020 到現在交易的風氣差很多；短歷史賽道加重; 10/27：問我幹嘛): the gate's
 # rolling windows are the ones starting inside the 2020-10-26 track — the first month start in it on
 REGIME_WINDOWS = date(2020, 11, 1)
-RECENT_END = date(2026, 9, 30)       # forward observation starts after this
+RECENT_END = date(2026, 10, 31)      # forward observation starts after this (2026-12-04: December's cutoff; was 9/30)
 # 1.1.0 (2026-10-05): trailing stop and market filter (R7); the data version covers the chip data and
 # only what the period covers (0050 and this year's ex-rights file are rewritten nightly).
 # 1.2.0 (2026-10-06): inverse-volatility weights and the account's own trend filter (R7b).
@@ -4800,6 +4800,33 @@ def rank_weight_batch() -> list[DailyRule]:
     return output
 
 
+FOCUS_TOP = 5            # one number fixed before the run; the fewest held before was 10
+FOCUS_CAP = 0.4          # at most 2 of the 5 from one industry (0.3 would leave 1: five industries, not a focus)
+
+
+def focus_batch() -> list[DailyRule]:
+    """2026-12-04 (使用者：為什麼別人實際用經驗去做操作都有不錯的表現；docs/research/results.md「只抱 5 檔、抱久一點」, written
+    before the run): the 44 BETA_GUARD rules each (a) holding FOCUS_TOP picks, and (b) holding them, deciding once a
+    month and keeping a holding out of the keep zone while it is above its 20-session average."""
+    from quant_platform.research.registry import TrialRegistry
+
+    research = Path("instance") / "research"
+    records = {record.trial_id: record for record in TrialRegistry(research / "trials.jsonl").records()}
+    output = []
+    for trial in (trial for group in BETA_GUARD.values() for trial in group):
+        base = DailyRule.model_validate(_json_load(research / "reports" / records[trial].report_file)["spec"])
+        output.extend(focus_twins(base, trial))
+    return output
+
+
+def focus_twins(base: DailyRule, trial: int) -> list[DailyRule]:
+    """``base`` holding FOCUS_TOP picks, and that deciding monthly and holding above the 20-session average."""
+    few = {"top": FOCUS_TOP, "industry_cap": FOCUS_CAP if base.industry_cap else 0.0}
+    return [_variant(base, f"只抱 {FOCUS_TOP} 檔（#{trial} 的設定）", **few),
+            _variant(base, f"只抱 {FOCUS_TOP} 檔、每月決定、月線上續抱（#{trial} 的設定）", **few, check="monthly",
+                     hold="trend")]
+
+
 def cash_veto_batch() -> list[DailyRule]:
     """2026-11-20 (docs/research/results.md「不買現金獲利最差的五分之一」, written before the run): the 44 BETA_GUARD
     rules with no new buy in the fifth with the least operating cash flow for their assets (exclude "c1")."""
@@ -7225,3 +7252,4 @@ BATCHES["smctiming"] = smc_timing_batch
 BATCHES["smcmarket"] = smc_market_batch
 BATCHES["modelw"] = model_w_batch
 BATCHES["modelx"] = model_x_batch                 # 2026-11-26
+BATCHES["focus"] = focus_batch                    # 2026-12-04
