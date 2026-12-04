@@ -180,3 +180,21 @@ def test_a_result_listed_stale_is_never_the_answer_and_a_reproduced_one_leaves_t
     counts = windows2020.recheck_stale(tmp_path, tmp_path)
     assert counts == {"rows": 2, "reproduced": 1, "stale": 1, "errors": 0}
     assert [row["input_hash"] for row in json.loads((tmp_path / windows2020.STALE).read_text(encoding="utf-8"))] == ["b"]
+
+
+def test_a_carried_row_with_its_windows_is_not_counted_as_lacking(tmp_path):
+    """2026-12-04: 1,035 rows carried from 2026-09-30 turned the 16:00 check red though each had its windows."""
+    import json
+    from datetime import date
+
+    from quant_platform.research import windows2020
+
+    have = {"windows": {"1y": {"since_2020": {}}, "3y": {"since_2020": {}}}}
+    rows = [{"rule_hash": "a", "spec": {"name": "a"}, "metrics": have, "carried_from": "2026-09-30"},
+            {"rule_hash": "b", "spec": {"name": "b"}, "metrics": {"windows": {"1y": {}}}},
+            {"rule_hash": "c", "spec": {"name": "c"}, "metrics": {}, "carried_from": "2026-09-30"},
+            {"rule_hash": "d", "spec": {"name": "d"}, "metrics": have}]
+    folder = tmp_path / "rolling"
+    folder.mkdir()
+    (folder / "2026-10-31.json").write_text(json.dumps({"cutoff": "2026-10-31", "graded": rows}), encoding="utf-8")
+    assert windows2020.missing(tmp_path, date(2026, 10, 31))["list"] == 2          # b and c; a has them

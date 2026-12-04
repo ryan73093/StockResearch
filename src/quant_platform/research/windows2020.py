@@ -268,5 +268,15 @@ def missing(research: str | Path, cutoff: date | None = None) -> dict[str, int]:
     output = {"registry": len(registry_items(research)) if (research / "trials.jsonl").is_file() else 0, "list": 0}
     path = folder(research) / f"{cutoff.isoformat()}.json" if cutoff else None
     if path and path.is_file():
-        output["list"] = len(list_items(json.loads(path.read_text(encoding="utf-8"))))
+        # 2026-12-04: a row carried from last month (rolling.carried: a hopeless T3, not run again — 使用者 10/21)
+        # was counted as lacking although it has its month's windows: 1,035 of the 2026-10-31 list, red from 12/03.
+        # list_items names them to the backfill of 10/27, which ran them in full; the check asks only for the windows.
+        from quant_platform.research.rolling import unique_rows
+
+        for row in unique_rows(json.loads(path.read_text(encoding="utf-8")).get("graded") or []):
+            if row.get("error") or not row.get("spec"):
+                continue
+            windows = (row.get("metrics") or {}).get("windows") or {}
+            if not all(isinstance(windows.get(key), dict) and "since_2020" in windows[key] for key in ("1y", "3y")):
+                output["list"] += 1
     return output
