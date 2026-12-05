@@ -2,13 +2,14 @@
 result on the System page.
 
 The worker runs ``python -m pytest tests`` from the project root (the tests read the source tree, ``pythonpath = src``)
-with a scratch directory under ``instance/test_runs`` and a JUnit report; the summary — passed, failed, skipped, how
+with a scratch directory under ``instance/test_runs`` (removed when the run ends) and a JUnit report; the summary — passed, failed, skipped, how
 long, the failing tests' names and first message lines — is kept as ``latest.json`` (and one file per run).
 """
 
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 import time
@@ -58,6 +59,9 @@ def run(root: Path, out: Path, runner=subprocess.run, clock=time.monotonic, now=
         code, tail = finished.returncode, (finished.stdout or "").strip().splitlines()[-3:]
     except subprocess.TimeoutExpired:
         code, tail = None, [f"超過 {TIMEOUT // 60} 分鐘沒跑完"]
+    # 2026-12-06: the suite's scratch (0.55 GB) stayed on C: from one Sunday to the next; the summary and the JUnit
+    # report are what is kept, the scratch is removed when the run ends
+    shutil.rmtree(out / "tmp", ignore_errors=True)
     summary: dict[str, object] = {"started_at": started, "seconds": round(clock() - began, 1), "exit_code": code,
                                   "tail": tail}
     if report.is_file():

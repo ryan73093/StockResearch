@@ -8,6 +8,7 @@
 - 研究知識庫的向量用這台電腦共用的 `C:\Dev\DBQdrant`（`.env` 的 `KNOWLEDGE_QDRANT_URL`、collection `stockresearch_knowledge_bge_m3_v1`），不放在專案裡（D-024）。
 - 備份放專案自己的位置（`instance/backups`）；`D:\StockResearch-data`（大的研究資料、測試暫存、舊的資料庫備份 `old-db-backups`）和每晚第二份研究資料 `D:\StockResearch-backup` 在 D 槽，不用問（D-053、D-054、D-045）；其他磁碟、外部空間或雲端仍要先問使用者（D-026）。
 - 大搜尋的結果 `instance\research\scans` 整個是連到 `D:\StockResearch-data\scans` 的連結（12/04，D-053）：程式的路徑不變，新的搜尋直接寫在 D 槽。刪這個資料夾底下的東西就是刪 D 槽的；要拿掉連結只刪連結本身，不用遞迴刪除（`build/scans_to_d.ps1` 的寫法）。
+- 作廢的模型副本（`models` 底下 `*.leaky-*`、`*.superseded-*`，程式不讀）在 `D:\StockResearch-data\old-models`（12/06 從 C 槽搬過去，2.1 GB）；以後再留作廢副本直接放那裡。測試暫存不留在 C 槽：`run-tests.ps1` 放 D 槽、每週自動測試跑完刪掉自己的暫存（12/06 清掉 `build` 底下十月留下的 175 個測試暫存資料夾，6.1 GB）。
 - 一次只跑一支會載入整份全市場資料的量測程式（12/04：同時三支加兩個重跑，系統分頁檔在 C 槽長到 57 GB、重開機才縮，研究流程每一步要的 30 GB 因此不夠）。
 - 下載的原始檔（FinMind、證交所、櫃買、集保等）是 `instance/research/history/raw` 底下的 JSON.gz 一般檔案，不在資料庫裡。本機的 PostgreSQL（`C:\Dev\DBPostgreSQL`）本專案不用：`DATABASE_URL` 是 sqlite，程式有支援 PostgreSQL 的寫法但沒遷移過。
 - C 槽是 NVMe SSD（快、快滿了），D 槽是硬碟 HDD（3.7 TB、較慢：11/21 量，一次資料庫提交 280 毫秒、C 槽 2.6 毫秒，常寫的 SQLite 留 C 槽）；資料庫、服務、程式碼的位置不變（D-053）。

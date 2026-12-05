@@ -2,6 +2,15 @@
 
 每輪交付一筆，最新在最上方。記錄目標、做法、測試結果、證據、commit 與回復方式。v3.9 以前的研究平台版本紀錄見 [`docs/archive/module-status-v2.7-v3.9.md`](docs/archive/module-status-v2.7-v3.9.md)。
 
+## 2026-12-06 01:00 — 清 C 槽：測試暫存刪掉 6.75 GB、作廢模型副本搬到 D 槽 2.08 GB
+
+- 使用者：專案一大堆垃圾、佔超多空間，用不到的、測試的全部刪掉。量了：C 槽剩 6.9 GB；專案裡 `instance` 38 GB（研究資料 32 GB，其中模型 18 GB）、`build` 6.6 GB、`.venv` 3.5 GB，`tests` 測試程式本身 9 MB。
+- 刪掉（都是可以重新產生、沒有程式在讀的）：`build` 底下十月到 11/09 留下的 175 個測試暫存資料夾（`pt*`，`run-tests.ps1` 11/20 起暫存改放 D 槽之前的）、3 個 `tmp*`、`instance/test_runs/tmp`（每週自動測試的暫存 0.55 GB）、`.mypy_cache`、`.ruff_cache`、`.pytest_cache`；C 槽多出 6.75 GB。D 槽 `D:\StockResearch-data\pytest` 一天以前的 154 個測試暫存也刪了（0.41 GB）。
+- 搬到 D 槽（不刪）：`models` 底下 8 個作廢副本（`gbm-2.7.0…2.12.0.leaky-20261119`、`block-rl-3.5.0.leaky-20261026`、`gbm-2.6.0.superseded-20261026`）到 `D:\StockResearch-data\old-models`，逐個核對檔案數與位元組一致、C 槽的已不在；C 槽多出 2.08 GB。`src` 不讀這些路徑，`docs/research/results.md` 那句改成新位置。
+- 沒動的：在用的模型、研究資料、前向紀錄、資料庫與 7 份每日備份、`.venv`、`tests`（測試程式只有 9 MB，收尾規定要跑）、`build` 裡被程式與文件引用的腳本和證據資料夾（合計不到 0.3 GB）。
+- 修：每週自動測試跑完把暫存刪掉（`application/test_runs.py`），否則每週又在 C 槽留 0.55 GB；測試加一條。下次網站更新後生效。
+- 回復：模型副本從 `D:\StockResearch-data\old-models` 搬回 `instance\research\models`；程式 `git revert` 這個 commit。刪掉的暫存不需要回復。
+
 ## 2026-12-05 20:35 — 狀態指令星期六說「今天 16:00 的還沒有」：那項檢查只有週一到週五跑
 
 - 12/05（六）20:23 跑 `research status`，16:00 需求檢查那一行多了「✗ 今天 16:00 的還沒有」。查了排程：檢查是週一到週五 16:00 才跑，星期六本來就沒有，不是漏跑。

@@ -19,6 +19,9 @@ def test_a_run_keeps_its_summary_and_the_tile_shows_it(tmp_path):
         seen["command"], seen["cwd"] = command, options["cwd"]
         report = next(item.split("=", 1)[1] for item in command if item.startswith("--junitxml="))
         open(report, "w", encoding="utf-8").write(REPORT)
+        scratch = command[command.index("--basetemp") + 1]
+        (tmp_path / "test_runs" / "tmp" / "case0").mkdir(parents=True)
+        assert scratch == str(tmp_path / "test_runs" / "tmp")
         return subprocess.CompletedProcess(command, 1, stdout="1 failed, 2 passed, 1 skipped in 3.00s\n", stderr="")
 
     ticks = iter([0.0, 125.0])
@@ -29,6 +32,7 @@ def test_a_run_keeps_its_summary_and_the_tile_shows_it(tmp_path):
     assert summary["failures"] == [{"test": "tests.test_b::test_broken", "message": "assert 1 == 2"}]
     assert summary["ok"] is False and summary["seconds"] == 125.0
     assert test_runs.latest(tmp_path / "test_runs") == summary
+    assert not (tmp_path / "test_runs" / "tmp").exists()                           # the scratch does not stay on C:
     tile = test_runs.tile(summary, now + timedelta(hours=1))
     assert tile["state"] == "有失敗" and tile["badge"] == "badge--bad" and "test_broken" in tile["detail"]
     assert "10-26 04:30" in tile["detail"]                                         # Taipei time
