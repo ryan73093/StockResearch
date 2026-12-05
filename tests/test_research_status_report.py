@@ -109,6 +109,10 @@ def test_the_red_checks_and_a_missing_run_today(tmp_path):
                                               encoding="utf-8")
     assert "✗ 今天 16:00 的還沒有" in status.render(status.collect(research, NOW))
     assert "✗ 今天 16:00 的還沒有" not in status.render(status.collect(research, NOW.replace(hour=15)))
+    from datetime import timedelta
+
+    saturday = NOW + timedelta(days=5 - NOW.weekday())               # 2026-12-05: no check on a Saturday
+    assert "✗ 今天 16:00 的還沒有" not in status.render(status.collect(research, saturday))
 
 
 def test_the_report_prints_where_the_console_is_not_utf8():

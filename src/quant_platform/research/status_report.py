@@ -109,7 +109,7 @@ def checks(research: Path, now: datetime) -> dict[str, object]:
     payload = latest(research) or {}
     at = str(payload.get("at") or "")
     found = payload.get("checks") or []
-    due_today = (now.hour, now.minute) >= (16, 10)                     # the check runs at 16:00
+    due_today = now.weekday() < 5 and (now.hour, now.minute) >= (16, 10)   # the check runs Monday to Friday at 16:00
     return {"at": at, "count": len(found), "red": [item for item in found if not item.get("ok")],
             "today": at[:10] == now.date().isoformat() if due_today else None}
 
