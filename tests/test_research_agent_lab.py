@@ -731,3 +731,29 @@ def test_the_twin_that_follows_the_rules_accounts_holds_their_blend_and_leaves_t
     record = runner.decide(SimpleNamespace(index={day: 0}), tmp_path, tmp_path, own, day)
     assert kept is not None and record["llm"]["share"] == 0.62 and len(record["llm"]["hold"]) == 12      # 20 × 0.62
     assert "1102" not in record["llm"]["hold"] and "1103" in record["llm"]["hold"] and record["model"] is None
+
+
+def test_a_card_without_the_risk_row_says_nothing_of_volatility_or_beta_and_the_scorer_as_it_was_reads_the_same(tmp_path):
+    """2026-12-06: the scorer's scores ran against volatility on all nine days (-0.51) — a design may read the cards
+    without the risk row and beta; the scorer already under observation keeps its instructions and its cards."""
+    import dataclasses
+
+    import numpy as np
+
+    desk = _desk(tmp_path)
+    desk.held, desk.seen, desk.position = [], set(), 0
+    desk.fp = SimpleNamespace(row={"1101.TW": 0}, industry=lambda _symbol: "水泥", matrix=lambda _factor: np.array([[-1.3]]))
+    desk.allowed = lambda _code: True
+    desk.label = lambda code: f"{code} 台泥"
+    desk.change = lambda _row, _span: 0.05
+    desk.percentile = lambda factor, _row: 40 if factor.startswith("low_") else 70
+    desk.news = lambda: {}
+    full, bare = desk.tool_card({"codes": ["1101"]}), desk.tool_card({"codes": ["1101"], "risk": False})
+    assert "風險" in full and "對大盤的連動（250 日 beta）：1.30" in full
+    assert "風險" not in bare and "連動" not in bare and "low_volatility_60" not in bare
+    assert "趨勢動能" in bare and "漲跌" in bare and "新聞" in bare
+    score = variants.BY_KEY["score"]
+    assert score.risk and "連動、新聞與公司事件" in runner.instructions(score)
+    assert runner.prompt_version(score) == "abc61d7f8455"                   # the design under observation is not edited
+    quiet = dataclasses.replace(score, key="score2", risk=False, tools=("headlines", "card", "events"))
+    assert "連動" not in runner.instructions(quiet) and "因子、新聞與公司事件" in runner.instructions(quiet)

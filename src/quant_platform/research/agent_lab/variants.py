@@ -44,6 +44,8 @@ class Variant:
     panel: str = "money"         # where its candidates come from: "money" (the lab's consensus) | "steady" (desk.steady_rows;
                                  # 2026-11-22: tried as twin2/trade2 and not adopted — docs/research/results.md「穩健候選」)
     cash: bool = False           # a trader whose places left open stay cash (CASH_LEAST stocks at least)
+    risk: bool = True            # False: its cards carry no risk row (volatility, beta) — with no "market"/"mood" among its
+                                 # tools the scorer then reads nothing about the market's state (score2, 2026-12-06)
     wave: int = 1                # 2 and later: a design that joined after the cohort started — the board compares it in
                                  # a table of its own, every account in it (its twin too) starting at its first decision,
                                  # so the first cohort's start and judgement day do not move

@@ -161,7 +161,8 @@ def instructions(variant: Variant) -> str:
         # 2026-11-20 20:00 (docs/research/results.md「評分者設計」, before the first real decision): each stock on its own,
         # nothing about how many are held — chosen over the first wording and a forced spread by how alike two runs of
         # the same day scored (build/score_scale_check.py; the rule written before the calls)
-        return (GOAL + "\n\n你的工作：下面是量化規則共同挑出來的候選（含你現在的持股），每一檔都有它的資料、因子、連動、新聞與公司事件。"
+        return (GOAL + "\n\n你的工作：下面是量化規則共同挑出來的候選（含你現在的持股），每一檔都有它的資料、因子、"
+                + ("連動、" if variant.risk else "") + "新聞與公司事件。"
                 "請逐檔判斷它接下來 20 個交易日的表現會不會贏大盤，打 1～5 分：5＝很可能明顯贏大盤、4＝可能贏、"
                 "3＝看不出來或和大盤差不多、2＝可能輸、1＝很可能明顯輸；附 20 字內的理由。"
                 "每一檔獨立判斷，不用和其他檔比，也不用湊各個分數的檔數。\n"
@@ -503,9 +504,10 @@ def decide(fp, base: Path, research: Path, variant: Variant, day: date, client=N
                 ranked = [code for code, _count, _families in desk.agreed(SCORE_CANDIDATES)]
                 pool = list(dict.fromkeys(ranked + [code for code in held if desk.allowed(code)]))
                 desk.seen.update(pool)
-                blocks = [desk.tool_market({}), desk.tool_mood({}), desk.tool_headlines({"days": 2})]
+                blocks = ([desk.tool_market({})] if "market" in variant.tools else []) + (
+                    [desk.tool_mood({})] if "mood" in variant.tools else []) + [desk.tool_headlines({"days": 2})]
                 for start in range(0, len(pool), 8):
-                    blocks.append(desk.tool_card({"codes": pool[start: start + 8]}))
+                    blocks.append(desk.tool_card({"codes": pool[start: start + 8], "risk": variant.risk}))
                     blocks.append(desk.tool_events({"codes": pool[start: start + 8]}))
                 answer, cost = _call(client, instructions(variant), blocks + [f"請替這 {len(pool)} 檔候選每一檔打分，回覆 JSON。"],
                                      context)

@@ -325,6 +325,7 @@ class Desk:
         codes = [str(code).strip() for code in (args.get("codes") or [])][:CARD_MOST]
         blocks = []
         news = self.news()
+        risk = args.get("risk", True) is not False       # agent lab 2026-12-06 (score2): the card without the risk row and beta
         for code in codes:
             row = self.fp.row.get(f"{code}.TW")
             if row is None or not self.allowed(code):
@@ -336,12 +337,14 @@ class Desk:
                              if (value := self.change(row, span)) is not None)
             lines = [f"{self.label(code)}｜{self.fp.industry(symbol)}｜{'持有中' if code in self.held else '未持有'}｜漲跌：{moves}"]
             for family, factors in CARD_FACTORS.items():
+                if family == "風險" and not risk:
+                    continue
                 values = [f"{factor}={value}" for factor in factors if (value := self.percentile(factor, row)) is not None]
                 if values:
                     lines.append(f"  {family}（百分位，100 最好）：{' '.join(values)}")
             try:
                 beta = -float(self.fp.matrix("low_beta_250")[row, self.position])
-                if np.isfinite(beta):
+                if np.isfinite(beta) and risk:
                     lines.append(f"  對大盤的連動（250 日 beta）：{beta:.2f}")
             except Exception:  # noqa: BLE001
                 pass
