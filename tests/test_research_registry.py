@@ -416,3 +416,31 @@ def test_a_record_being_appended_is_read_once_it_is_whole(tmp_path):
     assert TrialRegistry(tmp_path / "trials.jsonl").verify() == []
     (tmp_path / "trials.jsonl").write_text(whole, encoding="utf-8")
     assert len(TrialRegistry(tmp_path / "trials.jsonl").records()) == 2
+
+
+def test_reading_the_register_after_an_append_parses_only_the_new_lines(tmp_path, monkeypatch):
+    """2026-12-07: a batch read all 56,429 records again for every rule (2.6 s and 4-8 MB each; build/diag_registry.py).
+    After an append only the appended line is parsed; a file written anew is read from its start."""
+    from quant_platform.research import registry as module
+
+    registry = TrialRegistry(tmp_path / "trials.jsonl")
+    for index in range(3):
+        _register(registry, input_hash=f"i{index}")
+    assert [record.input_hash for record in registry.records()] == ["i0", "i1", "i2"]
+    parsed = []
+    real = module.json.loads
+    monkeypatch.setattr(module.json, "loads", lambda text, *a, **k: parsed.append(1) or real(text, *a, **k))
+    _register(registry, input_hash="i3")
+    got = registry.records()
+    assert [record.input_hash for record in got] == ["i0", "i1", "i2", "i3"] and len(parsed) == 1
+    assert [record.record_hash for record in got] == [record.record_hash for record in registry.written()]
+    assert registry.verify() == []
+    # a line still being written (no line end) waits; once whole it is read
+    path = tmp_path / "trials.jsonl"
+    whole = path.read_bytes()
+    lines = whole.splitlines(keepends=True)
+    path.write_bytes(whole + lines[0][:20])
+    assert len(registry.records()) == 4
+    # the file written anew (other bytes before the place read last): from the start, nothing kept from before
+    path.write_bytes(lines[1] + lines[0] + lines[2] + lines[3] + lines[0])
+    assert [record.input_hash for record in registry.records()] == ["i1", "i0", "i2", "i3", "i0"]

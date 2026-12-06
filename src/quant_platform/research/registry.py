@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -28,6 +29,7 @@ def _digest(payload: dict[str, object]) -> str:
 
 
 _PARSED: dict[str, object] = {}       # the last file parsed by ``TrialRegistry.records``
+_PARSED_LOCK = threading.Lock()
 _VERIFIED: dict[str, dict] = {}       # 2026-10-29: per file, the bytes already checked and where the chain stood
 # 2026-10-27 (the gate moved to the 2020-10 track, research/daily.py gate): the windows starting in that track of a
 # result registered before the windows kept them, run again by the engine and checked against the registered result
@@ -41,6 +43,21 @@ def whole_lines(path: Path) -> list[str]:
     the pages read the registry, and half a line would stop the reader."""
     text = Path(path).read_text(encoding="utf-8")
     return [line for line in text[:text.rfind("\n") + 1].splitlines() if line.strip()]
+
+
+def _appended(path: Path, offset: int, digest: bytes) -> tuple[list[str], int, bytes] | None:
+    """(the whole lines after byte ``offset``, where they end, the digest of the bytes up to there); None when the
+    bytes before ``offset`` are not the ones read last time (their digest) — the file was written anew, read it from
+    the start. A line without its end yet is left for next time (as ``whole_lines``)."""
+    raw = memoryview(Path(path).read_bytes())
+    seen = hashlib.blake2b(raw[:offset], digest_size=16)
+    if offset and seen.digest() != digest:
+        return None
+    new = bytes(raw[offset:])
+    new = new[:new.rfind(b"\n") + 1]
+    seen.update(new)
+    lines = [line for line in new.decode("utf-8").replace("\r\n", "\n").split("\n") if line.strip()]
+    return lines, offset + len(new), seen.digest()
 
 
 def supplements(path: Path) -> dict[str, dict]:
@@ -201,11 +218,32 @@ class TrialRegistry:
         extra_stat = extra_path.stat() if extra_path.is_file() else None
         key = (str(self._path.resolve()), stat.st_mtime_ns, stat.st_size,
                extra_stat.st_mtime_ns if extra_stat else None, extra_stat.st_size if extra_stat else None)
-        if _PARSED.get("key") != key:
-            extra = supplements(self._path)
-            _PARSED.update(key=key, records=[TrialRecord(**_merged(json.loads(line), extra))
-                                             for line in whole_lines(self._path)])
-        return list(_PARSED["records"])
+        with _PARSED_LOCK:         # the kept list is extended in place: one reader at a time
+            if _PARSED.get("key") != key:
+                # 2026-12-07 (build/diag_registry.py): a batch reads the records before every trial and appends one after
+                # it, so the whole file (138 MB, 56,429 records) was parsed again for every rule — 2.6 s each, and the
+                # process grew 4-8 MB a read (monthend_a/b, 12/06: 8.6 -> 18 GB over 5,100 rules). The register only grows
+                # at its end: when the bytes read last time are still there (their digest, 0.1 s), only what was
+                # appended is parsed.
+                grown = None
+                if (_PARSED.get("key") and _PARSED["key"][0] == key[0] and _PARSED["key"][3:] == key[3:]
+                        and stat.st_size > _PARSED.get("read", 0) > 0):     # the same size: written anew
+                    grown = _appended(self._path, int(_PARSED["read"]), _PARSED["digest"])
+                rows = [json.loads(line) for line in grown[0]] if grown else []
+                # what was appended continues the chain of what is kept — else the file is another one: from its start
+                if rows and (not _PARSED["records"]
+                             or rows[0].get("prev_hash") != _PARSED["records"][-1].record_hash):
+                    grown = None
+                if grown is None:
+                    extra = supplements(self._path)
+                    lines, read, digest = _appended(self._path, 0, b"")
+                    _PARSED.update(extra=extra, records=[TrialRecord(**_merged(json.loads(line), extra)) for line in lines])
+                else:
+                    _lines, read, digest = grown
+                    extra = _PARSED["extra"]
+                    _PARSED["records"].extend(TrialRecord(**_merged(row, extra)) for row in rows)
+                _PARSED.update(key=key, read=read, digest=digest)
+            return list(_PARSED["records"])
 
     def written(self) -> list[TrialRecord]:
         """Every record exactly as written (no backfilled windows) — what the chain covers."""
