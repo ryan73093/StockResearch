@@ -8,11 +8,16 @@ What it holds the documents to:
 
 - sizes: ``AGENTS.md`` (loaded into every conversation) at most 3,000 characters, each ``docs/rules/*.md`` 4,000,
   the handoff and the research conclusions their own limits;
+- one rule one line: no line of those documents longer than its ``LINE_LIMITS`` (2026-12-07, D-065: the totals were
+  met by packing — a 1,654-character handoff item, an 827-character rule — so a reader could not tell the rule from
+  its history; the reason, the incident and the numbers belong in the decisions and the records);
 - the handoff only has its fixed fields (當前工作包、等使用者決定、下一步) — no dated blocks, no hand-written 現況;
 - T0, 截止日 and 可以上線 are defined in one place only (a ``<!-- 定義：… -->`` marker there; nowhere else words that
   define them);
 - every decision number a document cites (``D-001``) is in ``docs/decisions.md``, and every decision there is cited
-  by AGENTS.md or a ``docs/rules`` file (none dropped); AGENTS.md names every ``docs/rules`` file;
+  by AGENTS.md or a ``docs/rules`` file (none dropped) unless it is retired — a line ``- 狀態：已退役`` in its entry
+  (finished or wholly replaced, D-065) — and a retired one is not cited by the rules; AGENTS.md names every
+  ``docs/rules`` file;
 - every file a living document names in backticks exists;
 - the roadmap and the architecture are not more than ``LAG_LIMIT`` code commits behind HEAD.
 
@@ -32,8 +37,12 @@ HANDOFF = "docs/development_handoff.md"
 CONCLUSIONS = "docs/research/conclusions.md"
 # 2026-11-12: the conclusions were moved on 11/11 as they were (17,901 characters, a log written by date, limit 18,000);
 # rewritten to a sentence or two each (4,415), what was taken out is in the results record word for word
-LIMITS = {AGENTS: 3000, HANDOFF: 3000, CONCLUSIONS: 8000}
+LIMITS = {AGENTS: 3000, HANDOFF: 2000, CONCLUSIONS: 8000}
 RULES_LIMIT = 4000
+# The longest line (a rule, a conclusion, a handoff item); table rows and fenced code are not counted
+LINE_LIMITS = {AGENTS: 160, HANDOFF: 260, CONCLUSIONS: 260}
+RULES_LINE_LIMIT = 220
+RETIRED = re.compile(r"^- 狀態：已退役", re.MULTILINE)
 HANDOFF_FIELDS = ("當前工作包", "等使用者決定", "下一步")
 HANDOFF_WORDS = ("現況", "重點", "背景執行中", "接手前必讀")       # what the dated blocks were called
 LAG_LIMIT = 30                     # code commits (src/, scripts/) a living document may be behind HEAD
@@ -97,6 +106,29 @@ def sizes(root: Path) -> list[str]:
     return wrong
 
 
+def long_lines(root: Path) -> list[str]:
+    """No line longer than its limit in the documents every conversation or every piece of work reads."""
+    limits = {root / name: limit for name, limit in LINE_LIMITS.items()}
+    limits.update({path: RULES_LINE_LIMIT for path in rules_files(root)})
+    wrong = []
+    for path, limit in limits.items():
+        if not path.is_file():
+            continue
+        found = [(number, len(line)) for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1)
+                 if len(line) > limit and not line.lstrip().startswith("|")]
+        if found:
+            number, count = max(found, key=lambda item: item[1])
+            wrong.append(f"{path.relative_to(root).as_posix()} 有 {len(found)} 行超過 {limit} 字（一條只寫一句現在要做的事；"
+                         f"最長第 {number} 行 {count} 字）")
+    return wrong
+
+
+def retired(text: str) -> set[str]:
+    """The decisions whose entry says ``- 狀態：已退役`` (finished, or wholly replaced by a later one)."""
+    parts = DECISION_HEADING.split(text)
+    return {number for number, body in zip(parts[1::2], parts[2::2]) if RETIRED.search(body)}
+
+
 def handoff(root: Path) -> list[str]:
     """Only the fixed fields, in order; no dated block (a heading or bold line with a date or 現況／重點)."""
     text = _read(root, HANDOFF)
@@ -155,7 +187,11 @@ def decisions(root: Path) -> list[str]:
         wrong += [f"{path.relative_to(root).as_posix()} 引用的 {number} 不在決定登記簿" for number in sorted(found - known)]
         if path in rules:
             cited |= found
-    lost = sorted(known - cited)
+    done = retired(text)
+    lost = sorted(known - cited - done)
+    still = sorted(cited & done)
+    if still:
+        wrong.append(f"已退役的決定還被規則引用 {len(still)} 個：{'、'.join(still[:8])}")
     if lost:
         wrong.append(f"決定登記簿裡沒有被 AGENTS.md 或 {RULES} 引用的 {len(lost)} 個：{'、'.join(lost[:8])}")
     agents = _read(root, AGENTS)
@@ -245,5 +281,5 @@ def lag(root: Path, limit: int = LAG_LIMIT) -> list[str]:
 
 def problems(root: str | Path, with_git: bool = True) -> list[str]:
     root = Path(root)
-    found = [*sizes(root), *handoff(root), *definitions(root), *decisions(root), *paths(root)]
+    found = [*sizes(root), *long_lines(root), *handoff(root), *definitions(root), *decisions(root), *paths(root)]
     return found + (lag(root) if with_git else [])

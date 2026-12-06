@@ -17,7 +17,7 @@ from quant_platform import docs_guard
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("guard", ["sizes", "handoff", "definitions", "decisions", "paths", "lag"])
+@pytest.mark.parametrize("guard", ["sizes", "long_lines", "handoff", "definitions", "decisions", "paths", "lag"])
 def test_the_repository_documents_pass(guard):
     assert getattr(docs_guard, guard)(ROOT) == []
 
@@ -97,6 +97,27 @@ def test_the_records_may_quote_old_definitions(tmp_path):
     _write(tmp_path, "docs/decisions.md", "# 決定\n\n## D-001 原文\n\n- T0 候選＝2020-10 起贏 0050\n")
     _write(tmp_path, "docs/system_review_2026-11-10.md", "可以上線有四個版本：前向模擬至少 8 週。\n")
     assert docs_guard.definitions(tmp_path) == []
+
+
+def test_a_packed_line_fails(tmp_path):
+    """2026-12-07 (D-065): the totals were met by packing one item to 1,654 characters."""
+    _good(tmp_path)
+    assert docs_guard.long_lines(tmp_path) == []
+    _write(tmp_path, "docs/rules/research.md", "# 研究\n\n- " + "字" * 230 + "（D-001）。\n| " + "表" * 400 + " |\n")
+    _write(tmp_path, "docs/development_handoff.md", HANDOFF_OK + "- " + "字" * 300 + "\n")
+    found = docs_guard.long_lines(tmp_path)
+    assert any("docs/rules/research.md 有 1 行超過 220 字" in item and "第 3 行" in item for item in found)
+    assert any("docs/development_handoff.md 有 1 行超過 260 字" in item for item in found)
+    assert any("超過" in item for item in docs_guard.problems(tmp_path, with_git=False))
+
+
+def test_a_retired_decision_need_not_be_cited_and_may_not_be(tmp_path):
+    _good(tmp_path)
+    _write(tmp_path, "docs/decisions.md", "# 決定\n\n## D-001 甲\n\n原文。\n\n## D-002 乙\n\n原文。\n- 狀態：已退役（做完了）\n")
+    assert docs_guard.retired((tmp_path / "docs" / "decisions.md").read_text(encoding="utf-8")) == {"D-002"}
+    assert docs_guard.decisions(tmp_path) == []
+    _write(tmp_path, "docs/rules/research.md", "# 研究\n\n- 規則（D-001、D-002）。\n")
+    assert docs_guard.decisions(tmp_path) == ["已退役的決定還被規則引用 1 個：D-002"]
 
 
 def test_decision_numbers_fail_when_missing_unused_or_unindexed(tmp_path):

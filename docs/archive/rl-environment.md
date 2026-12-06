@@ -1,3 +1,5 @@
+> **已停用（2026-12-07 搬進 archive）**：這是舊文件，內容不是現行規則，不要照做。現行的看 docs/research/conclusions.md（現行的強化學習在 research/rl_*.py）。
+
 # 強化學習交易環境 v2.7
 
 ## 設計理念

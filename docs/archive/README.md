@@ -1,6 +1,6 @@
 # 歸檔文件
 
-這些文件描述 2026-09-30 重新規劃前的研究平台（v2.2–v3.9），已由新文件取代，保留作歷史參考。
+這些是停用的舊文件，保留作歷史參考，**內容不是現行規則**。上半是 2026-09-30 重新規劃前的研究平台（v2.2–v3.9）；2026-12-07 再搬進 15 份（D-065），每份檔頭寫了現行的看哪裡。
 
 | 檔案 | 內容 | 取代文件 |
 |---|---|---|
@@ -8,3 +8,10 @@
 | `module-status-v2.7-v3.9.md` | v2.3–v3.9 各版交付紀錄與模組狀態 | `DEVELOPMENT_HISTORY.md`（2026-09-30 起） |
 | `platform-progress-v3.8.md` | v3.8 模組能力與效益表 | `docs/system_architecture.md` 的模組現況表 |
 | `architecture-v3.9.md` | 研究平台目錄責任與研究規範 | `docs/system_architecture.md`；研究規範併入 `REQUIREMENTS.md` §7 |
+| `handoff-2026-10-04-to-10-16.md` | 2026-10 上半的交接內容 | `docs/development_handoff.md` |
+| `deployment.md` | v2.4 的 Docker／PostgreSQL 部署 | `docs/rules/services.md` |
+| `paper-trading.md`、`promotion-sandbox.md`、`shadow-trading.md`、`model-governance.md` | 舊平台的模擬交易、升級關卡、模型治理 | `docs/trading_rules.md` |
+| `point-in-time-intraday.md`、`intraday-derivative-features.md`、`corporate-events.md` | 暫停模組的說明 | `REQUIREMENTS.md` §13 |
+| `rl-environment.md`、`taiwan-data-source-assessment.md`、`authentication-roadmap.md` | 舊的 RL 實驗室、資料來源評估、多人登入規劃 | `docs/research/conclusions.md`、`docs/rules/data.md`、`docs/rules/services.md` |
+| `product-direction-review-2026-09-29.md`、`research-data-gap-audit-2026-08-22.md` | 一次性的檢討（含已作廢的 0050 核心配置） | `REQUIREMENTS.md`、`docs/rules/research.md` |
+| `agents_mapping_2026-11-11.md`、`p1_discussion_2026-11-13.md` | 規則搬家對照表、P1 討論題目（都已定案） | `docs/decisions.md` |

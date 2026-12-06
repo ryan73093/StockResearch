@@ -1,3 +1,5 @@
+> **已停用（2026-12-07 搬進 archive）**：這是舊文件，內容不是現行規則，不要照做。現行的看 docs/rules/services.md（單人使用，外網用 Home SSO）。
+
 # 帳號與資料所有權路線圖
 
 目前預設是**本機研究模式**。只有在設定真實 Google OAuth 憑證與 redirect URI 後才顯示登入按鈕。

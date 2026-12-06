@@ -1,3 +1,5 @@
+> **已停用（2026-12-07 搬進 archive）**：這是舊文件，內容不是現行規則，不要照做。現行的看 docs/rules/services.md（現在用 SQLite 與 scripts/deploy.ps1，不用 Docker、PostgreSQL）。
+
 # 正式環境部署（v2.4）
 
 ## 架構與責任

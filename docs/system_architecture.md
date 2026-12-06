@@ -1,6 +1,6 @@
 # 交易研究分析平台 — 系統架構
 
-更新：2026-10-07（S9 整合後的現況、研究新設計、S10 目標）。本檔描述現況與目標架構、每日流程與部署拓撲；各元件的交付狀態以 [開發路線圖](development_roadmap.md) 為準，需求以根目錄 [`REQUIREMENTS.md`](../REQUIREMENTS.md) 為準，研究方法與結論在 [`research_method.md`](research_method.md)。
+圖 1、圖 7 與「模組現況」是 2026-10-07 畫的，之後新增的模組看「程式結構」一節（持續更新）。本檔描述現況與目標架構、每日流程與部署拓撲；各元件的交付狀態以 [開發路線圖](development_roadmap.md) 為準，需求以根目錄 [`REQUIREMENTS.md`](../REQUIREMENTS.md) 為準，研究方法與結論在 [`research_method.md`](research_method.md)。
 
 ## 產品目標
 
@@ -15,7 +15,7 @@
 
 | 編號 | 決策 | 理由 |
 |---|---|---|
-| D1 | 單人使用；登入交給 Cloudflare Access（Google），網站驗證 Access JWT | 不必維護自建 OAuth、使用者隔離與 CSRF；沿用 VectorDB 已驗證的做法 |
+| D1 | 單人使用；外網登入用 Home 統一登入（Google、只允許擁有者，`docs/home_sso.md`） | 不必維護自建 OAuth、使用者隔離與 CSRF；沿用 VectorDB 已驗證的做法 |
 | D2 | 前端使用 Flask + Jinja + HTML，只加少量原生 JS（複製委託、倒數） | 使用者指定；單人工具不需要前端框架 |
 | D3 | 行情與應用資料留在 SQLite；模型預測、特徵快照、試驗逐日結果改存 Parquet 檔，資料庫只存摘要與檔案位置（台股行情 2026-10-06 起改為 D17） | 2026-09-30 量測：22.3 GiB 主檔中行情只佔 0.13 GiB，預測與特徵（含索引）約佔 18.8 GiB |
 | D4 | AI 擔任研究員，不擔任交易員；決策引擎只執行已晉級的規則設定檔 | LLM 訓練資料含歷史行情與新聞，讓 LLM 直接判斷買賣無法誠實回測；規則可機械重現 |
@@ -82,7 +82,7 @@ flowchart TB
     FWD -.->|S10（提案）：T0 → 你核准 → 計畫可選| PLAN
     DEC --> WEB
     RES --> WEB
-    WEB --> CF["Cloudflare Access＋Tunnel"] --> USER["使用者（電腦／iPad／手機）"]
+    WEB --> CF["Home 統一登入＋Cloudflare Tunnel"] --> USER["使用者（電腦／iPad／手機）"]
     FILL["使用者回報成交"] --> LEDGER
     TICKET --> LINE["LINE 通知"]
 ```
@@ -153,13 +153,13 @@ flowchart TD
     ROLL --> FWD["前向觀察：從截止日隔天起算（10 月 → 9/1），每月換一次，每天 15:30 記錄"]
     FWD -->|"60 個交易日不輸 0050、對帳正常"| T0["T0"]
     T0 -->|"S10（提案）：R4 成交可行性、你核准"| PLAN["計畫可選、今日頁產生委託"]
-    T3 --> LOG["研究方法第 7～8 節：結論與淘汰原因"]
+    T3 --> LOG["現行結論與結果紀錄（docs/research）"]
     T2 --> LOG
-    LOG --> KB["研究知識庫（2026-10-22）：研究方法、最佳化紀錄、淘汰方向、試驗登錄、搜尋、開發歷程、決定、需求<br/>BGE-M3 向量進內嵌 Qdrant＋關鍵字（RRF）；AI 只根據紀錄回答、附出處"]
+    LOG --> KB["研究知識庫（2026-10-22）：研究方法、最佳化紀錄、淘汰方向、試驗登錄、搜尋、開發歷程、決定、需求<br/>BGE-M3 向量進共用的 Qdrant（`C:\Dev\DBQdrant`）＋關鍵字（RRF）；AI 只根據紀錄回答、附出處"]
     REC --> KB
 ```
 
-防護：挑規則的期間固定（2015-06～2026-09）；每月滾動時只用截止日以前的資料挑規則與重訓模型，截止日之後的資料只拿來前向觀察；每個試驗（含失敗）都計入多重檢定；規則只在研究頁出現，不會自動變成交易建議。AI 研究員（舊流程，夜間提案）暫停中（S9-W07）；舊設計的晉級流程（開發 → 驗證 → 最終驗證 → 前向 → 核准）只適用 ETF 規則，紀錄在研究頁「舊設計紀錄」。
+防護：資料從 2015-06 起、門檻看 2020-10 以後；每月滾動時只用截止日以前的資料挑規則與重訓模型，截止日之後的資料只拿來前向觀察；每個試驗（含失敗）都計入多重檢定；規則只在研究頁出現，不會自動變成交易建議。AI 研究員（舊流程，夜間提案）暫停中（S9-W07）；舊設計的晉級流程（開發 → 驗證 → 最終驗證 → 前向 → 核准）只適用 ETF 規則，紀錄在研究頁「舊設計紀錄」。
 
 ## 圖 5：資料儲存分層
 
@@ -311,7 +311,7 @@ flowchart LR
 | `research/legacy_challenger.py` | 舊版機器學習模型的挑戰者評估（S5-W06 依據）：唯讀載入樣本外預測與 Yahoo 日線、官方除權息表換算持有單位、三種用法對 0050 定期定額與隨機（周轉相同）／最差對照、排序相關、依預測開始前規模縮小股票池的倖存者偏差檢查；CLI `python -m quant_platform.research legacy [--experiment N]`，報告存 `instance/research/legacy/challenger-*.json`，研究頁顯示最新一份 |
 | `research/allocation.py` | 投入日的目標配置（固定權重、趨勢控制的防守配置、ETF 輪動與核心＋衛星）與說明文字；研究引擎與今日建議共用；即時行情的分割還原（`adjust_gaps`） |
 | `application/host_memory.py` | 主機記憶體與外洩的核心程序物件（`GlobalMemoryStatusEx`、池標籤 `Proc`、程序數）；系統頁狀態與今日頁提示（Windows） |
-| `scripts/check-public.ps1` | 不需登入的外網檢查：本專案 cloudflared 的 metrics `/ready` 有連線，且公開網址回 302 到 Cloudflare Access；每輪部署後執行（AGENTS.md） |
+| `scripts/check-public.ps1` | 不需登入的外網檢查：本專案 cloudflared 的 metrics `/ready` 有連線，且公開網址沒登入時被 Home 統一登入擋下；每輪部署後執行（AGENTS.md） |
 | `scripts/close_interrupted_runs.py` | `stop-services.ps1` 停止全部服務後，把仍是「執行中」的紀錄標為中斷；worker 啟動時另關閉重開機前開始的紀錄 |
 | `application/dividends.py` | 股利（S5-W03）：證交所 TWT48U 與櫃買 `tpex_exright_prepost` 除權除息預告（worker `ex_dividend_refresh` 每小時檢查、每 12 小時更新），快取 `instance/events/ex_dividends.json`；持倉頁即將除息與待記錄的股利 |
 | `research/weekly.py` | 每週研究報告（S6-W04）：研究頁本週即時版本；worker 週日 23:30 存 `instance/research/weekly/<年>-W<週>.json` |
@@ -321,7 +321,7 @@ flowchart LR
 | `dashboard/v2.py`、`dashboard/templates/v2/`、`static/css/v2.css` | 新介面：今日、持倉、計畫、研究、議題、系統（主導覽六項，議題 2026-10-27 起；下方「市場總覽」`/market` 與查個股 `/stock`，手機在頂端列）（含專案資訊，直接讀 docs 原始檔）；電腦／iPad／手機三種版面、深色預設（S2-W03 第二版）；使用教學 `/help`（讀 `docs/user-guide.md`，S6-W06） |
 | `application/database_backup.py`、`scripts/database_backup.py` | 每日線上備份、狀態與還原演練（S2-W05）；保留份數 D 槽 7、C 槽 2（`research/mirror.py`） |
 | `application/close_availability.py` | 收盤資料各來源公布時間量測（S1-W05，`instance/close_availability.jsonl`） |
-| `dashboard/cloudflare_access.py` | Cloudflare Access JWT 驗證、擁有者允許清單、本機 loopback 例外、安全標頭（S2-W01） |
+| `dashboard/cloudflare_access.py` | Home 統一登入的驗證、擁有者允許清單、本機 loopback 例外、安全標頭（S2-W01） |
 | `application/prediction_archive.py` | 預測保留政策與 Parquet 封存（S1-W03） |
 | `application/listing_reconciliation.py` | 官方名冊比對與下市處理（S1-W02） |
 | `docs_guard.py`、`tests/test_docs_guard.py` | 文件守門（S11-D，2026-11-11）：`AGENTS.md` 3,000 字、`docs/rules/*.md` 各 4,000 字、交接檔只有三欄、T0／截止日／可以上線只在交易需知 §7 定義、決定編號存在且都被引用、文件提到的檔案存在、路線圖與架構落後改程式的 commit 不超過 30 個；16:00 需求檢查也跑（`research/invariants.py` `docs_check`） |
@@ -354,7 +354,3 @@ flowchart LR
 | `research/forced_followup.py` | 前向帳戶每筆「不再符合選股條件」的賣出，之後 20／60 個交易日比留著的持股多賺或少賺 |
 | `research/reproduce_check.py` | 每週日抽樣重算選手池的結果，核對重算得出來（2026-10-28 重現性漏洞之後） |
 | `scripts/stop-research.ps1` | 停研究流程：只結束核對過的程序，紀錄標「stopped」與原因（2026-11-03） |
-
-## 2026-10-02 — Home 統一登入整合
-
-身份驗證 adapter 見 [Home 整合](home_sso.md)。Home 只管理身份、系統授權、服務憑證與使用稽核；業務 DB、Qdrant／模型與 AI 呼叫留在原系統。
