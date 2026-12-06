@@ -11,10 +11,16 @@ would take all of it. Each night, to ``RESEARCH_MIRROR_DIR`` (another physical d
 - db/: the newest nightly database backup, seven kept;
 - snapshots/<date>.zip: the registry, the forward records and the monthly selections as they were that night, 30 kept
   (a damaged registry copied over the mirror can be taken back from a day before).
+
+2026-12-06 (D-064, 使用者：不影響性能的歷史資料搬到 D 槽): what is only kept, never read, stays on the other disk alone —
+once the copy there is the same byte for byte, the database backups but the newest KEEP_DATABASES_HERE and the daily
+rules' statistics but the newest KEEP_STATS_HERE (the pages read the newest only; 239 files, 1.15 GB that day) are
+removed here. Nothing is removed when the copy failed or differs.
 """
 
 from __future__ import annotations
 
+import filecmp
 import json
 import os
 import shutil
@@ -26,6 +32,11 @@ SKIPPED = ("scans", "logs", "jobs", "pipelines")
 SNAPSHOT = ("trials.jsonl", "forward", "rolling")
 KEEP_DATABASES = 7
 KEEP_SNAPSHOTS = 30
+KEEP_DATABASES_HERE = 2
+KEEP_STATS_HERE = 10
+# 729,434 of the 932,759 files: a stock's folder is looked into only when something was written in it since it was
+# copied (every writer replaces whole files, which changes the folder's time)
+BY_FOLDER = Path("history") / "raw" / "finmind" / "branches"
 
 
 def _changed(source: Path, target: Path) -> bool:
@@ -35,6 +46,35 @@ def _changed(source: Path, target: Path) -> bool:
     return here.st_size != there.st_size or int(here.st_mtime) > int(there.st_mtime)
 
 
+def _files(research: Path, copies: Path):
+    """Every file to look at: SKIPPED is not walked (the searches' folder is a junction to a hard disk), the junctions
+    the moved folders left (scripts/move-to-d.ps1) are, and BY_FOLDER's unchanged folders are left out."""
+    for folder, names, files in os.walk(research, followlinks=True):
+        here = Path(folder)
+        relative = here.relative_to(research)
+        if relative == Path("."):
+            names[:] = [name for name in names if name not in SKIPPED]
+        if relative == BY_FOLDER:
+            names[:] = [name for name in names if not _copied_whole(here / name, copies / relative / name)]
+        for name in files:
+            yield here / name
+
+
+def _copied_whole(source: Path, target: Path) -> bool:
+    return target.is_dir() and source.stat().st_mtime < target.stat().st_mtime
+
+
+def _retire(paths: list[Path], keep: int, copies: Path) -> int:
+    """Remove all but the newest ``keep`` of ``paths`` (oldest first) whose copy is the same byte for byte."""
+    gone = 0
+    for path in paths[:-keep]:
+        copy = copies / path.name
+        if copy.is_file() and filecmp.cmp(path, copy, shallow=False):
+            path.unlink()
+            gone += 1
+    return gone
+
+
 def mirror(instance: str | Path, target: str | Path, now: datetime | None = None) -> dict[str, object]:
     """Copy ``instance``/research (but SKIPPED) and the newest database backup to ``target``; a dated snapshot of the
     registry and the forward records. Returns what was copied."""
@@ -42,12 +82,10 @@ def mirror(instance: str | Path, target: str | Path, now: datetime | None = None
     now = now or datetime.now()
     research = instance / "research"
     copied = files = size = 0
-    for source in research.rglob("*"):
-        if not source.is_file():
+    for source in _files(research, target / "research"):
+        if source.suffix in (".partial", ".tmp") or not source.is_file():
             continue
         relative = source.relative_to(research)
-        if relative.parts[0] in SKIPPED or source.suffix in (".partial", ".tmp"):
-            continue
         files += 1
         destination = target / "research" / relative
         if _changed(source, destination):
@@ -66,6 +104,9 @@ def mirror(instance: str | Path, target: str | Path, now: datetime | None = None
         database = newest.name
         for old in sorted((target / "db").glob("*.db"))[:-KEEP_DATABASES]:
             old.unlink()
+    retired = (_retire(databases, KEEP_DATABASES_HERE, target / "db")
+               + _retire(sorted((research / "stats").glob("daily-recent-*.json")), KEEP_STATS_HERE,
+                         target / "research" / "stats"))
     snapshots = target / "snapshots"
     snapshots.mkdir(parents=True, exist_ok=True)
     archive = snapshots / f"{now:%Y%m%d}.zip"
@@ -80,7 +121,7 @@ def mirror(instance: str | Path, target: str | Path, now: datetime | None = None
     for old in sorted(snapshots.glob("*.zip"))[:-KEEP_SNAPSHOTS]:
         old.unlink()
     result = {"at": now.isoformat(timespec="seconds"), "target": str(target), "files": files, "copied": copied,
-              "copied_bytes": size, "database": database, "snapshot": archive.name}
+              "copied_bytes": size, "database": database, "snapshot": archive.name, "retired": retired}
     (target / "mirror.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     return result
 

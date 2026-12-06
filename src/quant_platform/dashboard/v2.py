@@ -125,7 +125,7 @@ WEEKDAY_RULES = {
 # Code-defined jobs (scheduler/runner.py); the daily workflows come from automation_schedules.
 MAINTENANCE_JOBS = (
     (time(2, 30), "預測封存", "每日；舊實驗預測移到 Parquet"),
-    (time(3, 0), "資料庫備份", "每日；保留最近 7 份"),
+    (time(3, 0), "資料庫備份", "每日；最近 2 份在 C 槽，7 份在 D 槽"),
     (time(13, 30), "收盤資料時效實測", "交易日每分鐘到 14:45；記錄各來源公布時間"),
     (time(13, 45), "LINE 投入日建議", "投入日每 5 分鐘到 14:25，收盤到了就發一則；14:15 仍缺資料時提醒"),
     (time(13, 49), "官方收盤表", "交易日每分鐘到 14:25，抓到證交所全市場收盤就停（今日、持倉、計畫用）"),

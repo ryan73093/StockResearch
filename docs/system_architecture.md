@@ -25,7 +25,7 @@
 | D8 | 發布使用本專案專屬 Cloudflare Tunnel，公開網址 `https://stockresearch.pimi-sunsun.com`，origin 只綁 `127.0.0.1:5000` | 與 VectorDB、AutoLayout、YtSummary 同一台主機，各專案 Tunnel 與程序互不影響 |
 | D9 | 交易日以證交所官方開休市日期判斷，資料隨程式發布並每日更新快取；臨時休市人工補登 | 休市日不誤報缺資料；證交所 API 不可用時仍有離線資料 |
 | D10 | 介面一套 HTML、三種版面：電腦完整側邊欄、iPad 圖示側欄、手機底部分頁；深色預設、可切換淺色（cookie，由伺服器直接輸出 `data-theme`，不閃爍） | 使用者會用電腦、iPad、手機開啟（2026-09-30）；不另做 App |
-| D11 | 資料庫每天 03:00 以 SQLite backup API 單一步驟線上備份，轉獨立檔後 `quick_check`、記錄各表筆數，保留 7 份；還原演練在暫存路徑核對筆數 | 9.6 GiB 複製約 20 秒，不需停機；WAL 模式下讀取快照不擋寫入 |
+| D11 | 資料庫每天 03:00 以 SQLite backup API 單一步驟線上備份，轉獨立檔後 `quick_check`、記錄各表筆數，保留 7 份（D 槽 7 份、C 槽最近 2 份，D-064）；還原演練在暫存路徑核對筆數 | 9.6 GiB 複製約 20 秒，不需停機；WAL 模式下讀取快照不擋寫入 |
 | D12 | 研究資料集（長歷史日線、公司行動、總報酬）與研究報告放在 `instance/research/`，以 Parquet／JSON 保存並附 SHA-256；回測引擎只讀這些檔案，不讀寫 SQLite，也不經過 worker。資料集的初次建立用命令列在背景執行；之後由 worker 每個交易日 15:15 只補抓當月與今年（`research_history_refresh`，初次建立前自動略過） | 研究可重現（資料指紋＋設定檔雜湊＋引擎版本 → 報告雜湊），且研究工作不會拖慢或干擾每日流程 |
 | D13 | 試驗的資料指紋只涵蓋期間結束日以前的資料（`MarketData.fingerprint_until`，逐日串接雜湊），研究 CLI 一次載入全部目錄序列；排行與 PBO 只用目前資料版本的試驗，舊版保留並計入試驗次數 | 每日新增行情不會把同一設定變成「新試驗」灌水試驗次數；歷史資料被修正時舊結果自動退出排行，但多重檢定仍保守計數 |
 | D14 | 成本以券商設定檔表示（`research/costs.py` 的 `BROKERS`：保守、國泰、台新），研究預設保守；計畫選定的券商用於今日建議、預設手續費與影子帳戶 | 研究不因樂觀費率高估多次交易的策略；實際操作的估算貼近使用者的券商 |
@@ -181,9 +181,9 @@ flowchart TB
       KBF["knowledge/：研究知識庫 entries.jsonl、meta.json、qdrant/（BGE-M3 向量）、answers.jsonl（問過的問題）"]
     end
     subgraph ARCH["封存與備份"]
-      BK["instance/backups/daily/：每日 03:00，保留 7 份"]
+      BK["instance/backups/daily/：每日 03:00，最近 2 份；D 槽留 7 份"]
       PRE["instance/backups/pre-slim-*：瘦身前備份"]
-      LEG["instance/archive/legacy/*.parquet：舊研究表封存"]
+      LEG["instance/archive/legacy/*.parquet：舊研究表封存（連到 D 槽）"]
     end
     SQLITE -->|backup API| BK
     SQLITE -->|匯出後清空| LEG
@@ -319,7 +319,7 @@ flowchart LR
 | `research/agent/` | AI 研究員（S4-W04）：`llm.py`（費用帳本與每月預算硬上限；2026-11-20 起是 `claude-haiku-5-5`（D-051），一律經過本機的 AI API 平台 `127.0.0.1:5010`（D-052）——`ClaudeClient` 用官方 SDK 送 Claude 格式、`model_client` 為每個呼叫模型的地方建立它、`base_url_for` 決定位址；OpenAI Responses API 的用戶端留著但不再建立）、`researcher.py`（提示、設定檔驗證與去重、開發期試驗、研究日誌、每晚上限與鎖）；CLI `python -m quant_platform.research agent [--dry-run|--check]`；worker 工作 `research_agent`（每晚 22:00） |
 | `decision/` | 投資計畫、決策引擎、委託單、帳務與影子帳戶 |
 | `dashboard/v2.py`、`dashboard/templates/v2/`、`static/css/v2.css` | 新介面：今日、持倉、計畫、研究、議題、系統（主導覽六項，議題 2026-10-27 起；下方「市場總覽」`/market` 與查個股 `/stock`，手機在頂端列）（含專案資訊，直接讀 docs 原始檔）；電腦／iPad／手機三種版面、深色預設（S2-W03 第二版）；使用教學 `/help`（讀 `docs/user-guide.md`，S6-W06） |
-| `application/database_backup.py`、`scripts/database_backup.py` | 每日線上備份、保留 7 份、狀態與還原演練（S2-W05） |
+| `application/database_backup.py`、`scripts/database_backup.py` | 每日線上備份、狀態與還原演練（S2-W05）；保留份數 D 槽 7、C 槽 2（`research/mirror.py`） |
 | `application/close_availability.py` | 收盤資料各來源公布時間量測（S1-W05，`instance/close_availability.jsonl`） |
 | `dashboard/cloudflare_access.py` | Cloudflare Access JWT 驗證、擁有者允許清單、本機 loopback 例外、安全標頭（S2-W01） |
 | `application/prediction_archive.py` | 預測保留政策與 Parquet 封存（S1-W03） |

@@ -1,9 +1,12 @@
 """2026-10-19 (使用者：評估專案可能失敗的原因並排除): the second copy on another disk."""
 import os
+import sys
 import zipfile
 from datetime import datetime
 
-from quant_platform.research.mirror import mirror, status
+import pytest
+
+from quant_platform.research.mirror import BY_FOLDER, mirror, status
 
 
 def build(instance):
@@ -51,3 +54,57 @@ def test_old_databases_and_snapshots_are_pruned(tmp_path):
         mirror(instance, target, datetime(2026, 12, day, 3, 30))
     assert len(list((target / "snapshots").glob("*.zip"))) == 30
     assert not list(target.rglob("*.partial")) and os.path.isfile(target / "mirror.json")
+
+
+def test_what_is_only_kept_stays_on_the_other_disk_alone(tmp_path):
+    """2026-12-06 (D-064): the older database backups and statistics leave this disk once the copy is the same."""
+    instance, target = tmp_path / "instance", tmp_path / "other-disk"
+    build(instance)
+    daily, stats = instance / "backups" / "daily", instance / "research" / "stats"
+    (target / "db").mkdir(parents=True)
+    for path in daily.glob("*.db"):
+        (target / "db" / path.name).write_bytes(path.read_bytes())
+    (target / "db" / "quant_platform-20261005-030000.db").write_bytes(b"d?")       # a damaged copy: this one stays here
+    stats.mkdir()
+    for number in range(13):
+        (stats / f"daily-recent-202612{number + 1:02d}-000000.json").write_text(str(number), encoding="utf-8")
+    (stats / "development-20261001-000000.json").write_text("{}", encoding="utf-8")
+    found = mirror(instance, target, datetime(2026, 12, 14, 3, 30))
+    assert [path.name[15:23] for path in sorted(daily.glob("*.db"))] == ["20261001", "20261002", "20261005", "20261008", "20261009"]
+    # 10/01 and 10/02 are older than the seven kept there: no copy, so they stay (the backup itself keeps seven here)
+    assert sorted(path.name for path in stats.glob("*.json"))[0] == "daily-recent-20261204-000000.json"
+    assert len(list(stats.glob("daily-recent-*.json"))) == 10 and (stats / "development-20261001-000000.json").is_file()
+    assert len(list((target / "research" / "stats").glob("*.json"))) == 14 and found["retired"] == 4 + 3
+    again = mirror(instance, target, datetime(2026, 12, 15, 3, 30))
+    assert again["copied"] == 0 and again["retired"] == 0
+    assert len(list((target / "research" / "stats").glob("*.json"))) == 14                  # still there
+
+
+def test_a_branch_folder_is_looked_into_only_after_something_was_written(tmp_path):
+    instance, target = tmp_path / "instance", tmp_path / "other-disk"
+    build(instance)
+    stock = instance / "research" / BY_FOLDER / "2330"
+    stock.mkdir(parents=True)
+    (stock / "2026-11-19.json.gz").write_bytes(b"a")
+    os.utime(stock, (1_790_000_000, 1_790_000_000))
+    assert mirror(instance, target, datetime(2026, 12, 14, 3, 30))["files"] == 4
+    assert mirror(instance, target, datetime(2026, 12, 15, 3, 30))["files"] == 3              # nothing new: not looked into
+    (stock / "2026-11-20.json.gz").write_bytes(b"b")
+    later = (target / "research" / BY_FOLDER / "2330").stat().st_mtime + 60
+    os.utime(stock, (later, later))
+    third = mirror(instance, target, datetime(2026, 12, 16, 3, 30))
+    assert third["copied"] == 1 and (target / "research" / BY_FOLDER / "2330" / "2026-11-20.json.gz").is_file()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a junction is Windows'")
+def test_a_folder_moved_to_the_other_disk_is_still_copied(tmp_path):
+    import _winapi
+
+    instance, target, moved = tmp_path / "instance", tmp_path / "other-disk", tmp_path / "data" / "gbm-1.0.0"
+    build(instance)
+    moved.mkdir(parents=True)
+    (moved / "2026.pkl").write_bytes(b"model")
+    (instance / "research" / "models").mkdir()
+    _winapi.CreateJunction(str(moved), str(instance / "research" / "models" / "gbm-1.0.0"))
+    assert mirror(instance, target, datetime(2026, 12, 14, 3, 30))["copied"] == 4
+    assert (target / "research" / "models" / "gbm-1.0.0" / "2026.pkl").read_bytes() == b"model"

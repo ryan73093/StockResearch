@@ -410,7 +410,7 @@ def run(research: str | Path, today: date, backups: Path | None = None,
     if backups is not None:
         files = sorted(backups.glob("*"), key=lambda path: path.stat().st_mtime) if backups.is_dir() else []
         newest = datetime.fromtimestamp(files[-1].stat().st_mtime) if files else None
-        checks.append(_check("資料庫每日備份", "docs/rules/data.md 資料庫安全：每日 03:00、保留 7 份",
+        checks.append(_check("資料庫每日備份", "docs/rules/data.md 資料庫安全：每日 03:00，C 槽 2 份、D 槽 7 份",
                              newest is not None and (datetime.now() - newest).days < 2,
                              f"{len(files)} 份，最新 {newest:%m-%d %H:%M}" if newest else "沒有備份"))
     # 2026-10-22 (交接：需求檢查再加): the month's list, the news, the second copy on the other disk
