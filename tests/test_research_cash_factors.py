@@ -193,3 +193,15 @@ def test_the_veto_reaches_the_rest_of_the_deep_learning_rules_on_both_lists(tmp_
     (tmp_path / "rolling" / "2026-08-31.json").write_text(
         json.dumps({"graded": [row for name, row in rows.items() if name != "september"]}), encoding="utf-8")
     assert daily.cash_veto_rest_trials(tmp_path) == [trials["plain"]]
+
+
+def test_the_structure_veto_on_the_rest_of_the_deep_rules_is_a_batch_and_a_flow():
+    """2026-12-07 (docs/research/results.md「結構否決第三步」)."""
+    from pathlib import Path
+
+    from quant_platform.research import daily
+
+    assert daily.BATCHES["smcveto3"] is daily.smc_veto_rest_batch
+    root = Path(__file__).resolve().parents[1] / "scripts"
+    for name in ("research-pipeline.ps1", "start-research.ps1"):
+        assert '"smcveto3"' in (root / name).read_text(encoding="utf-8-sig")

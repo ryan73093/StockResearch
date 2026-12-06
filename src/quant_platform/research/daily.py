@@ -4926,6 +4926,13 @@ def cash_veto_rest_trials(research: str | Path | None = None) -> list[int]:
     return sorted(found)
 
 
+def smc_veto_rest_batch() -> list[DailyRule]:
+    """2026-12-07 (docs/research/results.md「結構否決第三步」, written before the run): the veto "k2" (no new buy while
+    the stock's daily structure is bearish), adopted for the deep-learning class on CASH_VETO_DEEP's 24, on the class's
+    other single rules on both lists — the same rules as ``cash_veto_rest_trials`` (cashveto3's)."""
+    return _veto_rules([(trial, "k2") for trial in cash_veto_rest_trials()])
+
+
 def cash_veto_rest_batch() -> list[DailyRule]:
     return _veto_rules([(trial, "c1") for trial in cash_veto_rest_trials()])
 
@@ -7336,7 +7343,7 @@ BATCHES = {"factors": factor_batch, "risk": risk_batch, "chips": chip_batch, "co
            "costswitch": cost_switch_batch, "techmodel": tech_model_batch,
            "minhold": min_hold_batch, "rerun13": rerun_batch, "rerun131": rerun131_batch,
            "rerun140": rerun140_batch, "rerun_models": rerun_models_batch, "factormom": factor_momentum_batch,
-           "robot2": robot2_batch, "robot21": robot21_batch, "rerun_all": rerun_all_batch, "rerun_all_a": lambda: rerun_half(0), "rerun_all_b": lambda: rerun_half(1), "leakfix": leakfix_batch, "branchfix": branchfix_batch, "betablend": beta_blend_batch, "models": model_s_batch, "modelt": model_t_batch, "cashveto3": cash_veto_rest_batch, "modelv": model_v_batch, "modelu": model_u_batch,"betaguard": beta_guard_batch, "rankweight": rank_weight_batch, "cashveto": cash_veto_batch, "cashveto2": cash_veto_deep_batch,"poolrefresh_a": pool_refresh_a, "poolrefresh_b": pool_refresh_b, "poolrefresh_c": pool_refresh_c, "poolrefresh_d": pool_refresh_d,
+           "robot2": robot2_batch, "robot21": robot21_batch, "rerun_all": rerun_all_batch, "rerun_all_a": lambda: rerun_half(0), "rerun_all_b": lambda: rerun_half(1), "leakfix": leakfix_batch, "branchfix": branchfix_batch, "betablend": beta_blend_batch, "models": model_s_batch, "modelt": model_t_batch, "cashveto3": cash_veto_rest_batch, "smcveto3": smc_veto_rest_batch, "modelv": model_v_batch, "modelu": model_u_batch,"betaguard": beta_guard_batch, "rankweight": rank_weight_batch, "cashveto": cash_veto_batch, "cashveto2": cash_veto_deep_batch,"poolrefresh_a": pool_refresh_a, "poolrefresh_b": pool_refresh_b, "poolrefresh_c": pool_refresh_c, "poolrefresh_d": pool_refresh_d,
            # split by the twin's own hash, not its place: the other half registering first must not move a rule across
            "surpriseswap": surprise_swaps,
            "t2half_a": lambda: [rule for rule in t2_half_twins() if int(rule.rule_hash[-1], 16) % 2 == 0], "t2half_b": lambda: [rule for rule in t2_half_twins() if int(rule.rule_hash[-1], 16) % 2 == 1], "halftwins_a": lambda: [rule for rule in all_half_twins() if int(rule.rule_hash[-1], 16) % 2 == 0],

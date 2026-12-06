@@ -2,6 +2,13 @@
 
 每輪交付一筆，最新在最上方。記錄目標、做法、測試結果、證據、commit 與回復方式。v3.9 以前的研究平台版本紀錄見 [`docs/archive/module-status-v2.7-v3.9.md`](docs/archive/module-status-v2.7-v3.9.md)。
 
+## 2026-12-07 02:40 — 開始跑：結構否決第三步（`smcveto3`，769 個深度學習規則補評「日線結構是空方的不新買」）
+
+- 交接檔「下一步」第 4 項。11/25 第二步在 24 個規則上過了，第三步當時排在換月之後。
+- 新增批次 `smcveto3`（`daily.smc_veto_rest_batch`）與同名流程（只跑規則與統計，不加前向帳戶）；判定寫在 `docs/research/results.md`「結構否決第三步」，跑之前 commit。
+- 測試：`tests/test_research_cash_factors.py` 加 1 個。
+- 回復：`stop-research.ps1 -Name smcveto3 -Reason …`。
+
 ## 2026-12-07 02:00 — 重跑時記憶體一直長的原因：每個規則都把整份試驗登記簿重讀一次；改成只讀新增的行
 
 - 問題（12/06 量到）：`monthend_a`、`monthend_b` 兩個程序從 8.6 GB 長到 18.1、16.6 GB，機器的分頁檔被撐大、C 槽掉到 10 GB。
