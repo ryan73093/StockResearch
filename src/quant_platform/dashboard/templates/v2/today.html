@@ -35,6 +35,23 @@
 {% if alerts %}
 <a class="alert-line" href="/system">{{ icon('system') }}<span>{{ alerts|join('；') }}</span><span class="alert-line__more">看系統頁</span></a>
 {% endif %}
+{% if approved_rules %}
+{# 2026-12-07 (S10-W03): the rules the owner approved on the T0 list page, today's orders for the owner's account #}
+<section class="card" style="margin-bottom:16px">
+  <div class="card__head"><h2>你核准的規則：今天要買賣什麼 <span class="badge badge--accent">{{ approved_rules|length }} 個</span></h2>
+    <span class="muted small">{% if approved_day %}照 {{ approved_day.strftime('%m/%d') }} 收盤後的盤後單{% if not approved_is_today %}（不是今天的，只供對照）{% endif %}・{% endif %}平台不下單，要你自己在券商下</span></div>
+  <ul class="reasons" style="margin:0">
+  {% for rule in approved_rules %}
+    <li><a href="/research/my-orders?rule={{ rule.rule_hash }}"><strong>{{ rule.name }}</strong></a>
+      {% if rule.live %}<span class="badge badge--ok">可以上線</span>{% else %}<span class="badge badge--bad">現在不是 T0{% if rule.tier %}（{{ rule.tier }}）{% endif %}</span>{% endif %}
+      {% if rule.ok %}：{% if rule.buys or rule.sells %}買 {{ rule.buys }} 筆 {{ '{:,.0f}'.format(rule.buy_amount) }} 元、賣 {{ rule.sells }} 筆 {{ '{:,.0f}'.format(rule.sell_amount) }} 元{% else %}今天不用動{% endif %}{% if rule.waiting %}；{{ rule.waiting }} 檔收在漲跌停，今天做不了{% endif %}
+      {% else %}：{{ rule.reason }}{% endif %}
+      <span class="muted small">（{{ rule.at }} 核准）</span></li>
+  {% endfor %}
+  </ul>
+  <p class="small muted" style="margin:8px 0 0">點規則名稱看每一檔買賣幾股、限價多少。一個帳戶只能照一個規則做；核准了好幾個時，照哪一個由你決定。撤銷核准在<a href="/research/t0-list?page=1">T0 判定清單</a>。</p>
+</section>
+{% endif %}
 {% if decision.kind != 'no_plan' %}
 <section class="hero hero--{{ decision_tone }}">
   <div>

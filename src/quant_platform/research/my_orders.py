@@ -178,3 +178,31 @@ def choices(entries: list[dict], pool_rows: list[dict], count: int = 12,
     kept = max(count, sum(1 for row in rows if row.get("spec_hash") in approved))
     return [{"rule_hash": row["spec_hash"], "name": row["name"], "tier": row["tier"], "combined": row.get("combined"),
              "chain": row.get("chain"), "approved": row.get("spec_hash") in approved} for row in rows[:kept]]
+
+
+def approved_today(approved: dict[str, dict], entries: list[dict], pool_rows: list[dict], cash: float,
+                   held: dict[str, int], today: dict[str, float] | None = None,
+                   before: dict[str, float] | None = None) -> list[dict[str, object]]:
+    """2026-12-07 (S10-W03): the rules the owner approved (research/approvals.py ``current``), the newest approval
+    first, each with today's orders for the owner's account counted (``plan``) — what the home page shows. ``live``:
+    the pool grades it T0 today (可以上線＝T0＋核准); a rule that no longer is keeps its line and says so. Places nothing."""
+    from quant_platform.research.approvals import is_t0
+
+    by_hash = {str(entry["rule_hash"]): entry for entry in entries if not entry.get("error")}
+    graded = {row.get("spec_hash"): row for row in pool_rows}
+    out = []
+    for key, item in sorted(approved.items(), key=lambda pair: str(pair[1].get("at")), reverse=True):
+        row, entry = graded.get(key), by_hash.get(key)
+        result = plan(entry, cash, held, today, before) if entry else None
+        line: dict[str, object] = {
+            "rule_hash": key, "name": (row or {}).get("name") or item.get("name") or key[:8],
+            "tier": (row or {}).get("tier") or "", "live": bool(row) and is_t0({**row, "reconciled": True}),
+            "at": str(item.get("at") or "")[:10], "has_account": entry is not None, "ok": bool(result and result["ok"]),
+            "reason": "" if entry else "今天的盤後單裡沒有這個規則的前向帳戶"}
+        if result and not result["ok"]:
+            line["reason"] = result.get("reason") or ""
+        if result and result["ok"]:
+            line.update(buys=len(result["buys"]), sells=len(result["sells"]), waiting=len(result["waiting"]),
+                        buy_amount=result["buy_amount"], sell_amount=result["sell_amount"])
+        out.append(line)
+    return out

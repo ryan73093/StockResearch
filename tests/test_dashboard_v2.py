@@ -699,3 +699,30 @@ def test_my_orders_page_brings_a_rule_to_the_owners_account_and_only_shows(tmp_p
     assert "昨天沒買到、沒賣掉，今天怎麼辦" in body and "<form method=\"post\"" not in body
     assert client.get("/research/my-orders?rule=nothing&money=abc").status_code == 200
     assert 'href="/research/my-orders"' in client.get("/research").get_data(as_text=True)
+
+
+def test_home_page_shows_the_approved_rules_with_todays_orders_and_nothing_without_an_approval(tmp_path):
+    """2026-12-07 (S10-W03): an approved rule's orders for the owner's account, one line on the home page, linking to
+    the full list; with no approval the block is not there; nothing on it places an order."""
+    import json
+
+    from quant_platform.research import approvals
+
+    settings = Settings(database_url=f"sqlite:///{tmp_path / 'v2.db'}", scheduler_in_web=False)
+    client = create_app(build_container(settings)).test_client()
+    assert "你核准的規則：今天要買賣什麼" not in client.get("/").get_data(as_text=True)
+    folder = tmp_path / "research" / "forward" / "stocks" / "orders"
+    folder.mkdir(parents=True)
+    (folder / "2026-11-13.json").write_text(json.dumps({
+        "date": "2026-11-13", "rules": [
+            {"rule_hash": "a" * 16, "name": "甲", "rank": 1, "orders": [], "cash": 1000,
+             "holdings": [{"code": "2330", "name": "台積電", "shares": 10, "value": 10000}]}]},
+        ensure_ascii=False), encoding="utf-8")
+    listed = {"sessions": 60, "needed": 60, "start": "2026-09-01", "end": "2026-11-30", "benchmark": -0.1,
+              "rows": [{"spec_hash": "a" * 16, "name": "甲", "tier": "T0", "excess": 0.05, "sold_excess": 0.03,
+                        "reconciled": True}]}
+    approvals.approve(tmp_path / "research", "a" * 16, listed)
+    body = client.get("/").get_data(as_text=True)
+    assert "你核准的規則：今天要買賣什麼" in body and '/research/my-orders?rule=' + "a" * 16 in body
+    assert "平台不下單" in body and "不是今天的，只供對照" in body
+    assert "你的帳戶沒有現金也沒有持股" in body                       # nothing recorded on the holdings page: said, not hidden

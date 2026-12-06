@@ -1408,9 +1408,32 @@ def create_v2_blueprint(dependencies) -> Blueprint:
             issues_head = issue_tracker.headline(issue_tracker.read(_instance_dir(dependencies.settings.database_url) / "research"))
         except Exception:  # noqa: BLE001
             logger.exception("Issue lights failed")
+        approved_rules, approved_day = [], None
+        try:                      # 2026-12-07 (S10-W03): the rules the owner approved, today's orders for the account
+            from quant_platform.research import approvals, my_orders
+
+            approved = approvals.current(research_dir)
+            if approved:
+                kept_days = my_orders.days(research_dir)
+                approved_day = kept_days[-1] if kept_days else None
+                report = after_close_load(research_dir, approved_day) if approved_day else None
+                basis = _default_basis(research_dir)
+                pool = ready(f"pool:{basis}", research_dir, lambda: None)     # only as kept: not computed in the page
+                if pool is None:
+                    _READY.pop(f"pool:{basis}|{Path(research_dir).resolve()}", None)
+                cash, held, _recorded = my_orders.account(
+                    dependencies.actual_account_service.overview(include_shadow=False))
+                closes = my_orders.closes(research_dir, approved_day) if approved_day else ({}, {})
+                approved_rules = my_orders.approved_today(approved, (report or {}).get("rules") or [],
+                                                          (pool or {}).get("daily") or [], cash, held, *closes)
+        except Exception:  # noqa: BLE001 — the page shows without the block
+            logger.exception("The approved rules' orders failed")
         return render_template(
             "v2/today.html",
             active_nav="today",
+            approved_rules=approved_rules,
+            approved_day=approved_day,
+            approved_is_today=approved_day == day,
             issues_head=issues_head,
             start=start,
             growth=growth,

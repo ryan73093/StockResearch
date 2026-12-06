@@ -71,3 +71,24 @@ def test_can_go_live_counts_only_the_approved_rules_that_are_t0_today(tmp_path):
     approvals.approve(tmp_path, B, _list([_row(A), _row(B)]))
     pool = [{"spec_hash": A, "tier": "T0"}, {"spec_hash": B, "tier": "T0 候選"}, {"spec_hash": C, "tier": "T0"}]
     assert approvals.live_count(tmp_path, pool) == 1 and approvals.live_count(tmp_path / "none", pool) == 0
+
+
+def test_the_home_page_line_of_an_approved_rule_counts_todays_orders_for_the_owners_account():
+    """2026-12-07 (S10-W03): each approved rule, the newest approval first, with the orders the owner's own cash and
+    holdings need today; a rule that is no longer T0 keeps its line and says so."""
+    from quant_platform.research import my_orders
+
+    entries = [{"rule_hash": "a" * 16, "name": "甲", "orders": [], "cash": 1000,
+                "holdings": [{"code": "2330", "name": "台積電", "shares": 10, "value": 10000},
+                             {"code": "2317", "name": "鴻海", "shares": 100, "value": 20000}]}]
+    pool = [{"spec_hash": "a" * 16, "name": "甲", "tier": "T0"}, {"spec_hash": "b" * 16, "name": "乙", "tier": "T0 候選"}]
+    approved = {"a" * 16: {"at": "2026-12-01T09:00:00+08:00", "name": "甲"},
+                "b" * 16: {"at": "2026-12-03T09:00:00+08:00", "name": "乙"}}
+    rows = my_orders.approved_today(approved, entries, pool, 62_000.0, {"2330": 5})
+    assert [row["rule_hash"][0] for row in rows] == ["b", "a"]                 # the newest approval first
+    second, first = rows
+    assert not second["live"] and not second["has_account"] and "沒有這個規則的前向帳戶" in second["reason"]
+    assert first["live"] and first["ok"] and first["buys"] == 2 and first["sells"] == 0 and first["buy_amount"] > 0
+    whole = my_orders.plan(entries[0], 62_000.0, {"2330": 5})
+    assert first["buy_amount"] == whole["buy_amount"]                           # the same figures as the full page
+    assert my_orders.approved_today({}, entries, pool, 62_000.0, {}) == []
