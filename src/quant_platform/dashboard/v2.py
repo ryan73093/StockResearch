@@ -346,6 +346,17 @@ def _settings_view(research_dir: Path) -> dict[str, str]:
     return found
 
 
+def _approved_live(research_dir: Path, pool_rows: list[dict]) -> int:
+    """T0 rules the owner approved (research/approvals.py); 0 when the ledger cannot be read."""
+    from quant_platform.research import approvals
+
+    try:
+        return approvals.live_count(research_dir, pool_rows)
+    except Exception:  # noqa: BLE001 — the card shows without the count
+        logger.exception("The approvals ledger could not be read")
+        return 0
+
+
 def kept_countdown(research_dir: Path) -> dict[str, object] | None:
     """2026-11-22 (使用者 D-059): the wait for the first T0 that the home page's view (start_view) holds, for the other pages. None
     until the warm-up has made it — the first minute after a restart; the page leaves the block out rather than make it."""
@@ -387,7 +398,7 @@ def start_view(research_dir: Path) -> dict[str, object]:
     wait = countdown(now.date(), first, date.fromisoformat(state["forward"]) if state.get("forward") else None, chain["sessions"],
                      chain["needed"], _calendar(research_dir).is_trading_day, not_behind_both=t0.get("not_behind_both"),
                      t0_rules=t0_rules, judged=judged_count(chained, pool, PASSING),
-                     live=0)      # approving a T0 is not built (S10-W02): none can be approved, so none can go live
+                     live=_approved_live(research_dir, pool))      # 2026-12-06 (S10-W02): T0 and approved by the owner
 
     def big(count: float) -> str:
         return f"{count / 1e8:,.2f} 億" if count >= 1e8 else (f"{count / 1e4:,.0f} 萬" if count >= 1e5 else f"{count:,.0f}")
@@ -417,7 +428,7 @@ def start_view(research_dir: Path) -> dict[str, object]:
          "text": ("串接滿 60 個交易日、兩種算法都不輸 0050 才是 T0；"
                   + (f"第一次判定在 {first.month}/{first.day} 收盤後，之後每天收盤後重算。" if wait["reached"]
                      else f"第一次可能在 {first.month}/{first.day} 收盤後。")
-                  + "T0 也要你核准才會進「今日」的建議（核准的功能還沒做）；平台永遠不會自己下單。"),
+                  + "T0 要你核准才算可以上線（在研究 ›「T0 判定清單」核准）；「今日」的建議還沒接上，平台永遠不會自己下單。"),
          "href": "/project/trading"},
     ]
     red = state["checks"].get("red") or []
@@ -1815,9 +1826,50 @@ def create_v2_blueprint(dependencies) -> Blueprint:
         summary = {row["rule_hash"]: row for row in
                    ready("forward", research_dir, lambda: StockForwardTracker(research_dir).summary())
                    if not row.get("stopped")}
+        from quant_platform.research import approvals
+
+        listed = t0_list(chained, pool["daily"], summary, first_dates(research_dir), research_dir)
         return window_or_page(render_template(
-            "v2/research_t0_list.html", t=t0_list(chained, pool["daily"], summary, first_dates(research_dir), research_dir)),
+            "v2/research_t0_list.html", t=listed, approved=approvals.standing(research_dir, listed),
+            approved_now=set(approvals.current(research_dir))),
             "判定清單：現在兩種算法都不輸 0050 的規則")
+
+    @blueprint.post("/research/t0-list/<spec_hash>/<action>")
+    def research_t0_approval(spec_hash: str, action: str):
+        """2026-12-06 (roadmap S10-W02): the owner approves a T0 rule, or takes the approval back
+        (research/approvals.py; an append-only ledger). It places no order and does not change Today's advice."""
+        from quant_platform.research import approvals
+        from quant_platform.research.numbers import first_dates
+        from quant_platform.research.pool import pool_view
+        from quant_platform.research.progress import t0_list
+
+        if action not in approvals.ACTIONS or not re.fullmatch(r"[0-9a-f]{8,64}", spec_hash):
+            abort(404)
+        target = url_for("v2.research_t0_list") + "?page=1"
+        if request.form.get("confirm") != "yes":
+            flash("請先勾選「我看過這個規則的數字」。", "error")
+            return redirect(target)
+        research_dir = _instance_dir(dependencies.settings.database_url) / "research"
+        note = str(request.form.get("note", ""))
+        try:
+            if action == "approve":
+                # the same kept views the list page showed (made again when the data under them changed): computing
+                # them here took 110 s on 2026-12-06, for a button
+                chained = ready("chained", research_dir, lambda: StockForwardTracker(research_dir).chained(datetime.now(TAIPEI).date()))
+                pool = ready("pool:seed", research_dir, lambda: pool_view(research_dir, basis="seed"))
+                summary = {row["rule_hash"]: row for row in
+                           ready("forward", research_dir, lambda: StockForwardTracker(research_dir).summary())
+                           if not row.get("stopped")}
+                listed = t0_list(chained, pool["daily"], summary, first_dates(research_dir), research_dir)
+                event = approvals.approve(research_dir, spec_hash, listed, note)
+            else:
+                event = approvals.revoke(research_dir, spec_hash, note)
+        except approvals.ApprovalError as exc:
+            flash(str(exc), "error")
+        else:
+            flash(f"已{'核准' if action == 'approve' else '撤銷核准'}「{event.get('name')}」。"
+                  + ("「你的單」頁會把它排在最前面；不會自動下單。" if action == "approve" else ""), "success")
+        return redirect(target)
 
     @blueprint.get("/research/searches")
     def research_searches():
@@ -1953,7 +2005,9 @@ def create_v2_blueprint(dependencies) -> Blueprint:
         entries = [entry for entry in (report or {}).get("rules") or [] if not entry.get("error")]
         basis = _default_basis(research_dir)
         pool = ready(f"pool:{basis}", research_dir, lambda: pool_view(research_dir, basis=basis)) if entries else None
-        options = my_orders.choices(entries, (pool or {}).get("daily") or [])
+        from quant_platform.research import approvals
+
+        options = my_orders.choices(entries, (pool or {}).get("daily") or [], approved=set(approvals.current(research_dir)))
         wanted = request.args.get("rule", "").strip()
         by_hash = {str(entry["rule_hash"]): entry for entry in entries}
         chosen = by_hash.get(wanted) or (by_hash.get(options[0]["rule_hash"]) if options else None)

@@ -1,6 +1,6 @@
 {# 2026-11-19 (使用者：我現在根本不知道到底可不可以上線): the rules T0 would be judged on today (research/progress.py
    t0_list) — both moneys, the beta, the reconciliation, the kind and the day first registered. #}
-<p class="small" style="margin:0 0 8px">前向紀錄 {{ t.sessions }}／{{ t.needed }} 個交易日{% if t.start %}（{{ t.start }}～{{ t.end }}）{% endif %}，同期 0050 {% if t.benchmark is not none %}{{ '{:+.1%}'.format(t.benchmark) }}{% endif %}。一直留在每月名單上的 {{ '{:,}'.format(t.rules) }} 個規則裡，下面 {{ '{:,}'.format(t.rows|length) }} 個到今天兩種算法都不輸 0050。{% if t.sessions < t.needed %}滿 {{ t.needed }} 個交易日那天還不輸、對帳正常的才是 T0，再由你核准；現在還不是。{% else %}已滿 {{ t.needed }} 個交易日：{% if t.t0 is defined %}其中 <b>{{ '{:,}'.format(t.t0) }}</b> 個是 T0（名稱後面標「T0」）{% else %}對帳正常的是 T0{% endif %}，等你核准。T0 不等於可以上線：核准的功能還沒做，平台不會自己下單。{% endif %}</p>
+<p class="small" style="margin:0 0 8px">前向紀錄 {{ t.sessions }}／{{ t.needed }} 個交易日{% if t.start %}（{{ t.start }}～{{ t.end }}）{% endif %}，同期 0050 {% if t.benchmark is not none %}{{ '{:+.1%}'.format(t.benchmark) }}{% endif %}。一直留在每月名單上的 {{ '{:,}'.format(t.rules) }} 個規則裡，下面 {{ '{:,}'.format(t.rows|length) }} 個到今天兩種算法都不輸 0050。{% if t.sessions < t.needed %}滿 {{ t.needed }} 個交易日那天還不輸、對帳正常的才是 T0，再由你核准；現在還不是。{% else %}已滿 {{ t.needed }} 個交易日：{% if t.t0 is defined %}其中 <b>{{ '{:,}'.format(t.t0) }}</b> 個是 T0（名稱後面標「T0」）{% else %}對帳正常的是 T0{% endif %}，等你核准。T0 不等於可以上線：要你在這一頁核准才算；平台不會自己下單。{% endif %}</p>
 <ul class="small" style="margin:0 0 10px; padding-left:1.2em">
   {# 2026-11-27: rules reading the paid tables that stopped are not judged (交易規則 §7); said, with how many #}
   {% if t.stale %}<li>那 {{ '{:,}'.format(t.rules) }} 個裡有 <b>{{ '{:,}'.format(t.stale) }}</b> 個讀的付費資料停在 <span class="nowrap">{{ t.stale_through }}</span>（FinMind 方案到期），之後是照舊資料決定的，<b>不列入判定</b>；其中到今天兩種算法都不輸 0050 的 {{ '{:,}'.format(t.stale_ahead) }} 個。</li>{% endif %}
@@ -10,6 +10,19 @@
   <li>對帳（每天的持股與現金要能由前一天加當天的交易算出來）有問題的 {{ t.unreconciled }} 個；有問題的不能是 T0，會標在規則名稱後面。</li>
   <li>第一次登錄在前向紀錄開始之後的 {{ t.after_start }} 個：這些規則開始之前的那一段是事後補做的（只用截止日以前的資料選，但不是當時就在記）。</li>
 </ul>
+{# 2026-12-06 (S10-W02): the owner's approvals (research/approvals.py) — what is approved, and whether it is still T0 #}
+<div class="dash-how" style="margin:0 0 10px">
+  <p class="small" style="margin:0 0 6px"><b>你核准的規則：{{ approved|length }} 個</b>{% if approved %}，其中今天還是 T0（可以上線）的 {{ approved|selectattr('live')|list|length }} 個{% endif %}。「可以上線」＝是 T0、而且你核准過。核准只是記下你的決定：不會下單，「今日」頁也還沒接上；「你的單」頁會把核准的規則排在最前面。</p>
+  {% for item in approved %}
+  <form method="post" action="/research/t0-list/{{ item.rule_hash }}/revoke" class="small" style="margin:0 0 6px">
+    <a href="/research/forward/{{ item.rule_hash }}" title="{{ item.name }}">{{ rule_no(item.rule_hash) }} {{ item.name|short }}</a>
+    {% if item.live %}<span class="badge badge--ok">可以上線</span>{% else %}<span class="badge badge--bad">核准過，但{{ item.why }}</span>{% endif %}
+    <span class="muted">核准於 <span class="nowrap">{{ item.at[:10] }} {{ item.at[11:16] }}</span>{% if item.then.excess is not none %}，那時比 0050：已拿到 {{ '{:+.1f}'.format(item.then.excess * 100) }} 點、都賣掉 {{ '{:+.1f}'.format(item.then.sold_excess * 100) }} 點{% endif %}{% if item.now %}；今天 {{ '{:+.1f}'.format(item.now.excess * 100) }} 點、{{ '{:+.1f}'.format(item.now.sold_excess * 100) }} 點{% endif %}{% if item.note %}；你寫的：{{ item.note }}{% endif %}</span>
+    <label class="nowrap"><input type="checkbox" name="confirm" value="yes" required> 我看過這個規則的數字</label>
+    <button class="btn" type="submit">撤銷核准</button>
+  </form>
+  {% endfor %}
+</div>
 {% macro rule_row(row) %}
       <tr><td data-primary><a href="/research/forward/{{ row.spec_hash }}" title="{{ row.name }}">{{ rule_no(row.spec_hash) }} {{ row.name|short }}</a>{% if row.tier.startswith('T0') and '候選' not in row.tier %} <span class="badge badge--ok">T0</span>{% endif %}{% if '高風險' in row.tier %} <span class="badge badge--bad">高風險</span>{% endif %}{% if not row.reconciled %} <span class="badge badge--bad" title="每天的持股與現金要能由前一天加當天的交易算出來；有問題的不能是 T0">對帳有 {{ row.problems }} 個問題</span>{% endif %}</td>
         <td data-label="類別">{{ row.family }}</td>
@@ -21,6 +34,14 @@
         <td class="num" data-label="回測：0050 跌的月">{% if row.months %}{{ '{:+.1f}'.format(row.months.down * 100) }}%<span class="muted">（{{ '{:+.1f}'.format(row.months.down_bench * 100) }}%）</span>{% else %}—{% endif %}</td>
         <td data-label="第一次登錄">{{ (row.first[5:7]|int ~ '/' ~ row.first[8:10]|int) if row.first else '—' }}</td></tr>
       {% if row.settings %}<tr class="row-note row-note--keep"><td colspan="9">{{ row.settings }}</td></tr>
+{% endif %}
+      {% if row.spec_hash in approved_now %}<tr class="row-note row-note--keep"><td colspan="9"><span class="badge badge--ok">你核准過</span> 要撤銷在這頁最上面。</td></tr>
+      {% elif row.tier.startswith('T0') and '候選' not in row.tier and row.reconciled and t.sessions >= t.needed %}<tr class="row-note row-note--keep"><td colspan="9">
+        <form method="post" action="/research/t0-list/{{ row.spec_hash }}/approve" class="small" style="margin:0">
+          <label class="nowrap"><input type="checkbox" name="confirm" value="yes" required> 我看過這個規則的數字</label>
+          <input name="note" maxlength="300" placeholder="想記下的話（可不填）" style="max-width:16em">
+          <button class="btn" type="submit">核准這個規則</button>
+        </form></td></tr>
 {% endif %}
 {% endmacro %}
 {% set first_rows = 30 %}

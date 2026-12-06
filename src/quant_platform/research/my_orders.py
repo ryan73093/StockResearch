@@ -166,11 +166,15 @@ def account(overview) -> tuple[float, dict[str, int], bool]:
     return float(overview.cash), held, bool(overview.flows or overview.trades)
 
 
-def choices(entries: list[dict], pool_rows: list[dict], count: int = 12) -> list[dict[str, object]]:
-    """The rules offered on the page: the ones with a forward account today, the highest combined score first
+def choices(entries: list[dict], pool_rows: list[dict], count: int = 12,
+            approved: set[str] | frozenset[str] = frozenset()) -> list[dict[str, object]]:
+    """The rules offered on the page: the ones with a forward account today — the rules the owner approved first
+    (2026-12-06, research/approvals.py; every one of them, beyond ``count``), then the highest combined score
     (pool.combine: the forward record weighs more, D-045)."""
     have = {str(entry["rule_hash"]) for entry in entries if not entry.get("error")}
-    rows = [row for row in pool_rows if row.get("spec_hash") in have and row.get("combined") is not None]
-    rows.sort(key=lambda row: (-(row.get("combined") or 0), -(row.get("final_value") or 0)))
-    return [{"rule_hash": row["spec_hash"], "name": row["name"], "tier": row["tier"], "combined": row["combined"],
-             "chain": row.get("chain")} for row in rows[:count]]
+    rows = [row for row in pool_rows if row.get("spec_hash") in have
+            and (row.get("combined") is not None or row.get("spec_hash") in approved)]
+    rows.sort(key=lambda row: (row.get("spec_hash") not in approved, -(row.get("combined") or 0), -(row.get("final_value") or 0)))
+    kept = max(count, sum(1 for row in rows if row.get("spec_hash") in approved))
+    return [{"rule_hash": row["spec_hash"], "name": row["name"], "tier": row["tier"], "combined": row.get("combined"),
+             "chain": row.get("chain"), "approved": row.get("spec_hash") in approved} for row in rows[:kept]]

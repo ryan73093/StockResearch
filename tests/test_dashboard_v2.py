@@ -651,6 +651,29 @@ def test_the_t0_list_window_opens_without_any_forward_record(tmp_path):
     assert full.count('<span class="badge badge--ok">T0</span>') == 1 and "對帳有 2 個問題" in full
     assert "不是判定結果" not in full and "退回 T0 候選" in full
 
+    # 2026-12-06 (S10-W02): the owner approves a T0 on this page; a 候選 or an unreconciled one gets no button
+    assert full.count("核准這個規則") == 1 and '/research/t0-list/' + "a" * 16 + '/approve' in full
+    assert "你核准的規則：0 個" in full
+    with client.application.test_request_context("/research/t0-list"):
+        early = render_template("v2/research_t0_list.html", t={**found, "rows": [row]})
+    assert "核准這個規則" not in early                                 # 59 sessions: nothing to approve yet
+    from quant_platform.research import approvals
+
+    assert client.post("/research/t0-list/" + "a" * 16 + "/approve", data={}).status_code == 302     # no tick: refused
+    assert approvals.ledger(tmp_path / "research") == []
+    refused = client.post("/research/t0-list/" + "a" * 16 + "/approve", data={"confirm": "yes"}, follow_redirects=True)
+    assert "不在判定清單上" in refused.get_data(as_text=True) and approvals.ledger(tmp_path / "research") == []
+    assert client.post("/research/t0-list/" + "a" * 16 + "/delete", data={"confirm": "yes"}).status_code == 404
+    listed = {**found, "sessions": 60, "rows": [row, waiting], "t0": 1}
+    approvals.approve(tmp_path / "research", "a" * 16, listed, "先看一個月")
+    with client.application.test_request_context("/research/t0-list"):
+        after = render_template("v2/research_t0_list.html", t=listed, approved=approvals.standing(tmp_path / "research", listed),
+                                approved_now=set(approvals.current(tmp_path / "research")))
+    assert "你核准的規則：1 個" in after and "可以上線" in after and "先看一個月" in after and "撤銷核准" in after
+    assert "核准這個規則" not in after and "你核准過" in after
+    taken = client.post("/research/t0-list/" + "a" * 16 + "/revoke", data={"confirm": "yes"}, follow_redirects=True)
+    assert "已撤銷核准「甲」" in taken.get_data(as_text=True) and approvals.current(tmp_path / "research") == {}
+
 
 def test_my_orders_page_brings_a_rule_to_the_owners_account_and_only_shows(tmp_path):
     """2026-11-14 (使用者：先做一個只能看的頁面「照這個規則，今天你的帳戶要買賣什麼」包括沒買到時隔天怎麼調整)."""
