@@ -208,7 +208,7 @@ def classify(spec: dict, source: str = "") -> dict[str, object]:
         if spec.get("vol_scale") not in (None, "none"):
             traits.append({"taiex_half": "大盤跌破年線減碼一半", "taiex_staged": "大盤跌破年線減碼一半、大跌全出",
                            "smc_half": "大盤結構轉空減碼一半", "taiex_half5": "大盤跌破年線滿 5 天減碼一半",
-                           "taiex_half10": "大盤跌破年線滿 10 天減碼一半"}
+                           "taiex_half10": "大盤跌破年線滿 10 天減碼一半", "us_hot_half5": "大盤跌破年線滿 5 天或美國過熱減碼一半"}
                           .get(spec["vol_scale"], "波動大時減碼"))
         if spec.get("news_veto") == "v1":
             traits.append("新聞否決")

@@ -50,3 +50,35 @@ def test_the_waiting_guards_are_options_with_words_a_batch_and_a_flow():
     root = Path(__file__).resolve().parents[1] / "scripts"
     for name in ("research-pipeline.ps1", "start-research.ps1"):
         assert '"bear17"' in (root / name).read_text(encoding="utf-8-sig")
+
+
+def test_the_us_guard_with_its_line_part_waiting_five_sessions():
+    """2026-12-07 (空頭防護第十八版): half after five closes in a row below the average, or while the US is hot."""
+    from quant_platform.research.market_signals import HOT_COUNT
+
+    days = weekdays(date(2023, 1, 2), date(2024, 6, 28))
+    index = np.full(len(days), 100.0)
+    index[250:253] = 90.0                     # a false break
+    index[280:292] = 90.0
+    data = market(days, {"1101.TW": {day: 10.0 for day in days}})
+    fp = FactorPanel(Panel(data), market=index)
+    fp.us_hot_counts = {days[251]: HOT_COUNT, days[300]: HOT_COUNT, days[301]: HOT_COUNT - 1}
+    rule = DailyRule(name="x", factors={"trend_200": 1.0}, vol_scale="us_hot_half5")
+    found = daily.exposure_schedule(data, fp, rule, FREE)
+    got = [found[day] for day in days]
+    half = daily.MARKET_HALF
+    assert got[250] == 1.0 and got[251] == half and got[252] == 1.0     # the false break alone does nothing; hot does
+    assert got[280:284] == [1.0] * 4 and got[284:292] == [half] * 8 and got[292] == 1.0
+    assert got[300] == half and got[301] == 1.0
+    assert "us_hot_half5" in daily.MARKET_SCALES and "us_hot_half5" in daily.US_HOT_SCALES
+    assert "連續 5 個交易日" in pool.SCALE_WORDS["us_hot_half5"] and "美國景氣過熱" in pool.SCALE_WORDS["us_hot_half5"]
+    assert "大盤跌破年線滿 5 天或美國過熱減碼一半" in categories.classify(rule.canonical())["traits"]
+    plain = DailyRule(name="甲・大盤跌破 200 日均線或美國景氣過熱就減碼一半（#3）｜持有：固定持有 20 天",
+                      factors={"trend_200": 1.0}, vol_scale="us_hot_half")
+    twin = daily.us_hot_wait_twin(plain.canonical(), 9)
+    assert twin.vol_scale == "us_hot_half5" and twin.name.startswith("甲・大盤連續 5 天") and "（#9）" in twin.name
+    assert {**twin.canonical(), "name": "", "vol_scale": ""} == {**plain.canonical(), "name": "", "vol_scale": ""}
+    assert daily.BATCHES["bear18"] is daily.us_hot_wait_sample
+    root = Path(__file__).resolve().parents[1] / "scripts"
+    for name in ("research-pipeline.ps1", "start-research.ps1"):
+        assert '"bear18"' in (root / name).read_text(encoding="utf-8-sig")

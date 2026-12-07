@@ -594,7 +594,7 @@ class DailyRule(BaseModel):
     # session) — "half": half also above the line while it overheats; "quarter": below the line, a quarter while it does
     vol_scale: Literal["none", "v1", "taiex_half", "taiex_staged", "risk_half", "taiex_vol", "taiex_trend",
                        "own_drawdown", "own_trend", "own_excess", "us_hot_half", "us_hot_quarter",
-                       "smc_half", "taiex_half5", "taiex_half10"] = "none"         # "smc_half" (2026-11-27): half while TAIEX's structure is bearish
+                       "smc_half", "taiex_half5", "taiex_half10", "us_hot_half5"] = "none"         # "smc_half" (2026-11-27): half while TAIEX's structure is bearish
     # 2026-10-09 (使用者：只在大型股裡挑，但不要照 0050 的比例買台積電): only the ``large_caps`` largest listed
     # stocks by market value (the previous close times shares issued, chips.py ``market_cap``) can be picked;
     # the picks still get equal amounts, so no stock is held at its market-value share. 0 = no limit, left
@@ -2524,10 +2524,10 @@ RISK_TOP = 0.2                       # half while it is in this top share of the
 
 
 MARKET_SCALES = ("taiex_half", "taiex_staged", "taiex_vol", "taiex_trend", "risk_half", "us_hot_half", "us_hot_quarter",
-                 "smc_half", "taiex_half5", "taiex_half10")
+                 "smc_half", "taiex_half5", "taiex_half10", "us_hot_half5")
 # 2026-12-07 (空頭防護第十七版): half only once TAIEX has closed below its average this many sessions in a row
 MARKET_WAIT = {"taiex_half5": 5, "taiex_half10": 10}
-US_HOT_SCALES = ("us_hot_half", "us_hot_quarter")
+US_HOT_SCALES = ("us_hot_half", "us_hot_quarter", "us_hot_half5")
 
 
 def us_hot_counts(fp: FactorPanel) -> dict[date, int]:
@@ -2591,6 +2591,15 @@ def _market_exposure(fp: FactorPanel, rule: DailyRule) -> dict[date, float]:
         from quant_platform.research.market_signals import HOT_COUNT
 
         counts = us_hot_counts(fp)
+        if rule.vol_scale == "us_hot_half5":      # 2026-12-07 (空頭防護第十八版): the line part waits 5 sessions
+            wait, below, output = MARKET_WAIT["taiex_half5"], 0, {}
+            for position, day in enumerate(fp.sessions):
+                below = 0 if fp.risk_on(position) else below + 1
+                output[day] = MARKET_HALF if below >= wait or counts.get(day, 0) >= HOT_COUNT else 1.0
+            if lag_of(rule):
+                later = dict(zip(fp.sessions, fp.sessions[1:]))
+                output = {later[day]: value for day, value in output.items() if day in later}
+            return output
 
         def held(position: int) -> float:
             hot = counts.get(fp.sessions[position], 0) >= HOT_COUNT
@@ -6491,6 +6500,8 @@ BEAR_GUARDS = {
     # 2026-12-07 (空頭防護第十七版): the half guard that waits for the stay below the average to last
     "taiex_half5": ("加權指數連續 5 天收在 200 日均線下才減碼一半", {"vol_scale": "taiex_half5"}),
     "taiex_half10": ("加權指數連續 10 天收在 200 日均線下才減碼一半", {"vol_scale": "taiex_half10"}),
+    # 2026-12-07 (空頭防護第十八版): waiting 5 sessions, or the US overheating
+    "us_hot_half5": ("大盤連續 5 天收在 200 日均線下或美國景氣過熱才減碼一半", {"vol_scale": "us_hot_half5"}),
 }
 
 
@@ -6786,6 +6797,43 @@ def wait_twins_sample() -> list:
             items.append((record.trial_id, record.spec_hash, spec))
     drawn = sorted(items, key=lambda item: hashlib.sha256(item[1].encode()).hexdigest())[:US_HOT_SAMPLE]
     return [wait_twin(spec, trial, guard) for trial, _hash, spec in drawn for guard in MARKET_WAIT]
+
+
+def us_hot_wait_twin(spec: dict, trial: int):
+    """The rule ``spec`` (one with the guard "us_hot_half") with "us_hot_half5" instead, nothing else changed."""
+    from quant_platform.research.holding import style_of
+
+    word, fields = BEAR_GUARDS["us_hot_half5"]
+    tail = f"・{word}（#{trial}）｜持有：{style_of(spec) or '固定持有 20 天'}"
+    stem = str(spec.get("name") or "").split("｜")[0].split("・" + BEAR_US_HOT[0][0])[0]
+    name = stem[:max(4, 80 - len(tail) - 1)] + ("…" if len(stem) > 80 - len(tail) - 1 else "") + tail
+    return DailyRule.model_validate({**spec, **fields, "name": name})
+
+
+def us_hot_wait_sample() -> list:
+    """2026-12-07 (docs/research/results.md「空頭防護第十八版」, written before the run): US_HOT_SAMPLE of the latest
+    passing single rules with the guard "us_hot_half" whose result runs to RECENT_END, drawn by the SHA-256 of the
+    rule hash (no result read), each with the line part waiting 5 sessions, against its own original."""
+    import hashlib
+    import json as _json
+
+    from quant_platform.research.registry import TrialRegistry, newest
+
+    research = Path("instance") / "research"
+    latest = newest(TrialRegistry(research / "trials.jsonl").records(),
+                    lambda record: record.kind == "candidate" and record.period == "recent")
+    items = []
+    for record in latest.values():
+        if tier(record.metrics or {})[0] not in PASSING_TIERS or (record.metrics or {}).get("end") != RECENT_END.isoformat():
+            continue
+        try:
+            spec = _json.loads((research / "reports" / record.report_file).read_text(encoding="utf-8"))["spec"]
+        except (OSError, ValueError, KeyError):
+            continue
+        if spec.get("kind") != "blend" and spec.get("vol_scale") == "us_hot_half":
+            items.append((record.trial_id, record.spec_hash, spec))
+    drawn = sorted(items, key=lambda item: hashlib.sha256(item[1].encode()).hexdigest())[:US_HOT_SAMPLE]
+    return [us_hot_wait_twin(spec, trial) for trial, _hash, spec in drawn]
 
 
 def us_hot_twins_rest() -> list:
@@ -7418,6 +7466,7 @@ BATCHES["rollvote"] = rolling_vote_batch       # 2026-11-28
 BATCHES["rollvote2"] = rolling_vote_guard_batch
 BATCHES["bear15"] = us_hot_twins_sample           # 2026-11-28
 BATCHES["bear17"] = wait_twins_sample             # 2026-12-07
+BATCHES["bear18"] = us_hot_wait_sample
 BATCHES["smc2"] = smc2_batch                   # 2026-11-25
 BATCHES["smcveto"] = smc_veto_batch
 BATCHES["smcveto2"] = smc_veto_deep_batch

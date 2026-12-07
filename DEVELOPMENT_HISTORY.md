@@ -2,6 +2,12 @@
 
 每輪交付一筆，最新在最上方。記錄目標、做法、測試結果、證據、commit 與回復方式。v3.9 以前的研究平台版本紀錄見 [`docs/archive/module-status-v2.7-v3.9.md`](docs/archive/module-status-v2.7-v3.9.md)。
 
+## 2026-12-07 12:05 — 空頭防護第十八版開跑前：均線那一半等 5 天、美國過熱照舊
+
+- 判定先寫在 `docs/research/results.md`「空頭防護第十八版」。引擎多一個選項 `us_hot_half5`（`daily._market_exposure`），說明文字（`pool.SCALE_WORDS`、`categories`）、前向讀美國讀數的清單（`stock_forward`）、批次 `bear18`（`daily.us_hot_wait_sample`，300 個）與流程都補上。
+- 測試：`tests/test_research_bear_wait.py` 多一個（假跌破不動、滿 5 天減碼、過熱那天減碼、晚一天成交）；相關三個檔 16 個過。
+- 回復：`stop-research.ps1 -Name bear18 -Reason …`；選項是新增的，既有結果不受影響。
+
 ## 2026-12-07 12:00 — 前向延續性第二次量：扣掉連動後還是不延續
 
 - 讀法先寫、先 commit，再跑 `build/measure_persistence.py`（只讀前向紀錄）。2,822 個規則、64 個交易日。
