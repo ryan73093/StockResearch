@@ -2,6 +2,13 @@
 
 每輪交付一筆，最新在最上方。記錄目標、做法、測試結果、證據、commit 與回復方式。v3.9 以前的研究平台版本紀錄見 [`docs/archive/module-status-v2.7-v3.9.md`](docs/archive/module-status-v2.7-v3.9.md)。
 
+## 2026-12-07 16:06 — 「不買成交值前 150 大」開跑前：判定、引擎選項、批次
+
+- 判定先寫在 `docs/research/results.md`「不買成交值前 150 大」（和空頭防護第十五、十六版同一組門檻：錢 98% 以上、回撤淺 2 點以上、六成以上變淺）。
+- 引擎多兩種否決（新選項，既有結果不受影響）：`exclude` `q1`（一直不新買 20 日成交值前 150 大的上市普通股）、`q1b`（只在加權指數收在 200 日均線下時）；`FactorPanel.hot_vetoed` 每個面板算一次、存成一張布林表。說明文字（`VETO_WORDS`、`categories`）、規則的輸入（`rule_inputs` 加「成交值大」）、批次 `hotveto`（`daily.hot_veto_sample`，300 個規則各兩版共 600 個）與流程都補上。
+- 測試：`tests/test_research_hotveto.py` 3 個；相關 8 個檔 134 個過。真實資料試跑一對（不登錄）：每天標出 150 檔、含 2330、不含 0050。
+- 回復：`stop-research.ps1 -Name hotveto -Reason …`。
+
 ## 2026-12-07 16:00 — `nodeep` 15:57 開跑；量到熱門股在下跌月份常常跌比較多
 
 - 15:53～15:57 第二次部署（首頁截止時間程式的修正），服務正常、`check-public` 通過，瀏覽器主控台沒有錯誤了。
