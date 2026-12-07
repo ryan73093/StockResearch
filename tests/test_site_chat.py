@@ -158,7 +158,10 @@ def test_a_slow_step_says_how_long_it_has_been_going_on(site, monkeypatch):
     monkeypatch.setattr(knowledge, "ai_status", ready(FakeClient(delay=0.4)))
     _, events = ask(site, "停損有沒有效？")
     waits = [data for name, data in events if name == "wait"]
-    assert waits and all(data["key"] == "ask" for data in waits) and "15～50 秒" in waits[0]["hint"]
+    # 2026-12-07: with the machine busy (two research batches) reading the records took over the 0.05 s heartbeat
+    # and said so too — 3 runs of 6 failed on "every wait is the question's". The slow step here is the question
+    asks = [data for data in waits if data["key"] == "ask"]
+    assert asks and {data["key"] for data in waits} <= {"read", "ask"} and "15～50 秒" in asks[0]["hint"]
     assert events[-1][0] == "done"
 
 
