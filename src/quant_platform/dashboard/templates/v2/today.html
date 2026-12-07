@@ -349,7 +349,9 @@
 {% block scripts %}
 <script>
 (() => {
-  const countdown = document.querySelector('.countdown');
+  // 2026-12-07: '.countdown' alone matched the T0 card above (_countdown.html: no span, no deadline); the script
+  // threw there, so the order deadline never showed and the copy button below was never wired
+  const countdown = document.querySelector('.countdown[data-deadline]');
   if (countdown) {
     const label = countdown.querySelector('span');
     const opening = countdown.dataset.opening ? new Date(countdown.dataset.opening) : null;

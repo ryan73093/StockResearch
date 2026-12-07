@@ -726,3 +726,11 @@ def test_home_page_shows_the_approved_rules_with_todays_orders_and_nothing_witho
     assert "你核准的規則：今天要買賣什麼" in body and '/research/my-orders?rule=' + "a" * 16 in body
     assert "平台不下單" in body and "不是今天的，只供對照" in body
     assert "你的帳戶沒有現金也沒有持股" in body                       # nothing recorded on the holdings page: said, not hidden
+
+
+def test_the_home_pages_deadline_script_does_not_pick_the_t0_card(client):
+    """2026-12-07: the script read the first ``.countdown`` — the T0 card — and threw, so the copy button was never
+    wired; it asks for the chip that carries the deadline."""
+    body = client.get("/").get_data(as_text=True)
+    assert "document.querySelector('.countdown[data-deadline]')" in body
+    assert "document.querySelector('.countdown')" not in body
