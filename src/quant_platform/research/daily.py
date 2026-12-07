@@ -6912,6 +6912,10 @@ def no_deep_sample() -> list:
 
 HOT_VETO_COUNT = 150          # exclude "q1" / "q1b": this many of the most-traded listed common stocks
 HOT_VETOES = ("q1", "q1b")    # "q1b": only on the sessions TAIEX closes below its 200-session average
+# 2026-12-07 17:38: the batch was stopped for memory after 97 pairs. A restart has to run the same 300: the draw
+# reads the register as it was when the batch first drew (16:09), so what was registered since — its own twins,
+# nodeep's — does not move it (build/check_hotveto_draw.py: the 97 pairs done are its first 97, in order)
+HOT_VETO_DRAWN = "2026-12-07T16:09:30"
 
 
 def _common_stock(symbol: str) -> bool:
@@ -6934,15 +6938,15 @@ def hot_veto_sample() -> list:
     """2026-12-07 (docs/research/results.md「不買成交值前 150 大」, written before the run): US_HOT_SAMPLE of the latest
     passing single rules without a veto whose result runs to RECENT_END, drawn by the SHA-256 of the rule hash (no
     result read), each with the veto "q1" and "q1b", against its own original. The waiting-guard twins of 12/07 are
-    not drawn; a pair with a twin whose settings are registered is left out."""
+    not drawn. The register is read as it was at HOT_VETO_DRAWN, so a restart draws the same pairs (the ones already
+    registered are found again, not computed)."""
     import hashlib
     import json as _json
 
     from quant_platform.research.registry import TrialRegistry, newest
 
     research = Path("instance") / "research"
-    records = TrialRegistry(research / "trials.jsonl").records()
-    registered = {record.spec_hash for record in records}
+    records = [record for record in TrialRegistry(research / "trials.jsonl").records() if record.created_at < HOT_VETO_DRAWN]
     latest = newest(records, lambda record: record.kind == "candidate" and record.period == "recent")
     items = []
     for record in latest.values():
@@ -6956,9 +6960,7 @@ def hot_veto_sample() -> list:
             continue
         if spec.get("vol_scale") in (*MARKET_WAIT, "us_hot_half5"):
             continue
-        twins = [hot_veto_twin(spec, record.trial_id, veto) for veto in HOT_VETOES]
-        if not any(twin.rule_hash in registered for twin in twins):
-            items.append((record.spec_hash, twins))
+        items.append((record.spec_hash, [hot_veto_twin(spec, record.trial_id, veto) for veto in HOT_VETOES]))
     drawn = sorted(items, key=lambda item: hashlib.sha256(item[0].encode()).hexdigest())[:US_HOT_SAMPLE]
     return [twin for _hash, twins in drawn for twin in twins]
 

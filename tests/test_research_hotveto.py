@@ -65,6 +65,7 @@ def test_the_veto_is_an_option_with_words_inputs_a_batch_and_a_flow():
     assert twin.exclude == "q1b" and "（#9）" in twin.name and twin.name.startswith("甲・大盤跌破 200 日均線時不買成交值前 150 大")
     assert {**twin.canonical(), "name": "", "exclude": ""} == {**plain.canonical(), "name": "", "exclude": ""}
     assert daily.BATCHES["hotveto"] is daily.hot_veto_sample
+    assert daily.HOT_VETO_DRAWN == "2026-12-07T16:09:30"      # a restart draws the pairs the first start drew
     root = Path(__file__).resolve().parents[1] / "scripts"
     for name in ("research-pipeline.ps1", "start-research.ps1"):
         assert '"hotveto"' in (root / name).read_text(encoding="utf-8-sig")
