@@ -174,6 +174,45 @@ def warm(history: Path, research: Path, costs=None) -> dict[str, object] | None:
             "new_blocks": blocks() - kept_before, "seconds": round(time.monotonic() - started, 1)}
 
 
+def keep_inputs(research: Path, day: date, fp) -> Path | None:
+    """2026-12-07 (the forward audit on the 13:50 table: of 22 accounts differing on 12-04 only, 4 decided the same on
+    the kept table, the 18 others all read model scores — and what the scores were at 13:50 was not kept): the day's
+    column of every factor matrix these orders computed, the model scores among them, written beside the orders as
+    ``<day>.inputs.npz`` (``symbols``, ``names``, ``values``: names × symbols, float32). About 2 MB a day."""
+    import numpy as np
+
+    position = fp.index.get(day)
+    if position is None:
+        return None
+    names, columns = [], []
+    for name, value in list(fp._cache.items()):
+        if (isinstance(name, str) and not name.startswith("__") and isinstance(value, np.ndarray) and value.ndim == 2
+                and value.shape[0] == len(fp.symbols) and position < value.shape[1]):
+            names.append(name)
+            columns.append(np.asarray(value[:, position], dtype=np.float32))
+    if not names:
+        return None
+    folder = Path(research) / FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{day.isoformat()}.inputs.npz"
+    partial = folder / f"{day.isoformat()}.inputs.partial.npz"
+    np.savez_compressed(partial, symbols=np.array(list(fp.symbols)), names=np.array(names), values=np.vstack(columns))
+    files.replace(partial, path, wait=30.0)
+    return path
+
+
+def kept_inputs(research: Path, day: date) -> dict[str, dict[str, float]] | None:
+    """{factor: {symbol: value}} as the orders of ``day`` read them (``keep_inputs``); None when not kept."""
+    import numpy as np
+
+    path = Path(research) / FOLDER / f"{day.isoformat()}.inputs.npz"
+    if not path.is_file():
+        return None
+    with np.load(path, allow_pickle=False) as kept:
+        symbols, names, values = [str(item) for item in kept["symbols"]], [str(item) for item in kept["names"]], kept["values"]
+        return {name: dict(zip(symbols, (float(value) for value in values[row]))) for row, name in enumerate(names)}
+
+
 def prepare(history: Path, research: Path, day: date, payload: object, costs=None,
             now: datetime | None = None, min_rows: int = MIN_ROWS) -> dict[str, object] | None:
     """Today's orders of every board rule (see the module text); None while the table is not complete."""
@@ -316,6 +355,14 @@ def prepare(history: Path, research: Path, day: date, payload: object, costs=Non
         save(False)
         spent["save"] = round(spent["save"] + time.monotonic() - began, 1)
     store.save()
+    began = time.monotonic()
+    try:                          # what these orders read, for a later audit; never fails the orders
+        keep_inputs(research, day, fp)
+    except Exception:  # noqa: BLE001
+        import logging
+
+        logging.getLogger(__name__).exception("the orders' inputs were not kept")
+    spent["inputs"] = round(time.monotonic() - began, 1)
     save(True)
     return report
 

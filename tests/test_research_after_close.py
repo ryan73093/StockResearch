@@ -78,7 +78,11 @@ def test_todays_orders_from_the_table_equal_the_orders_once_the_files_have_today
     second = after_close.prepare(late / "history", late, today, table(today, len(days) - 1), now=moment, min_rows=1)
     assert first["finished_at"] and first["done"] == first["total"] == 1
     # 2026-12-07: the report says where the time went (reading the data, each kind of account, writing)
-    assert set(first["seconds"]) == {"load", "blend", "us_hot", "guard", "plain", "save"} and first["seconds"]["load"] >= 0
+    assert set(first["seconds"]) == {"load", "blend", "us_hot", "guard", "plain", "save", "inputs"} and first["seconds"]["load"] >= 0
+    # 2026-12-07: what the orders read is kept beside them — the day's column of every factor they computed
+    kept = after_close.kept_inputs(early, today)
+    assert kept and set(RULE.factors) <= set(kept) and (early / after_close.FOLDER / f"{today.isoformat()}.inputs.npz").is_file()
+    assert all(symbol.endswith(".TW") for symbol in next(iter(kept.values()))) and after_close.kept_inputs(early, days[0]) is None
     assert sum(first["accounts"].values()) == 1 and after_close.load(early, today)["accounts"] == first["accounts"]
     assert first["rules"][0]["holdings"] == second["rules"][0]["holdings"] and first["rules"][0]["holdings"]
     assert first["rules"][0]["orders"] == second["rules"][0]["orders"]
