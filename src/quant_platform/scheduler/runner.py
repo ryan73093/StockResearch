@@ -1159,6 +1159,12 @@ def fetch_forward_minutes(container: "Container", now: datetime | None = None) -
     with JobLog(research).start("前向買單的分 K（最近 7 天）", "scheduler fetch_forward_minutes") as job:
         found = intraday.fetch_forward(research / "history", research, token, local - timedelta(days=7), job)
         job.payload["summary"] = f"{found['days']} 天、{found['wanted']} 筆、新抓 {found['asked']}、失敗 {found['errors']}"
+        if found.get("stopped"):
+            job.payload["summary"] += f"；沒抓完就停：{found['stopped']}"
+    if found.get("stopped"):
+        # 2026-12-07: ended as a failure, so the failure register, the 16:00 check and the notification say it (it had
+        # failed every request since the paid plan ended and only the job's own summary knew)
+        raise RuntimeError(f"前向買單的分 K 沒抓完：{found['stopped']}")
     return found
 
 

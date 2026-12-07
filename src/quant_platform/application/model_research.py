@@ -23,7 +23,7 @@ from quant_platform.domain.entities import (
     ModelPrediction,
 )
 from quant_platform.feature_engineering.cross_asset import CROSS_ASSET_SYMBOLS
-from quant_platform.machine_learning import MODEL_CATALOG, MODEL_VERSION, AutoMLSearch, build_model
+from quant_platform.machine_learning import MODEL_VERSION, AutoMLSearch, build_model, model_catalog
 
 EXPERIMENT_VERSION = "1.5.0"
 DEFAULT_LABEL = "future_return_5d"
@@ -68,7 +68,18 @@ CROSS_ASSET_RESEARCH_FEATURES = tuple(CROSS_ASSET_SYMBOLS)
 MACRO_RESEARCH_FEATURES = tuple(MACRO_FEATURES.values())
 DEFAULT_FEATURES = BASE_FEATURES
 EXPLANATION_VERSION = "1.0.0"
-AVAILABLE_MODELS = tuple(item.name for item in MODEL_CATALOG if item.available)
+
+
+def available_models() -> tuple[str, ...]:
+    """The models that can run here. 2026-12-07: asked when needed — the CUDA one imports torch to know, and as a
+    constant worked out while this module loaded it made every process loading the web code import torch."""
+    return tuple(item.name for item in model_catalog() if item.available)
+
+
+def __getattr__(name: str):
+    if name == "AVAILABLE_MODELS":          # the name it had
+        return available_models()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,11 +144,11 @@ class ModelResearchOverviewService:
         return ModelResearchOverview(
             runs=views,
             selected=selected,
-            catalog=MODEL_CATALOG,
+            catalog=model_catalog(),
             run_count=len(experiments),
             candidate_count=sum(item.experiment.promotion_gate == "CANDIDATE" for item in views),
             market_count=len({item.experiment.market for item in views}),
-            available_model_count=sum(item.available for item in MODEL_CATALOG),
+            available_model_count=sum(item.available for item in model_catalog()),
             automl_run_count=sum(
                 json.loads(item.experiment.parameters_json).get("automl_trials", 0) > 0
                 for item in views
@@ -222,7 +233,7 @@ class ModelResearchPipeline:
         observations = 0
         automl_trials = 0
         reused = 0
-        requested_models = model_names or AVAILABLE_MODELS
+        requested_models = model_names or available_models()
 
         def progress(stage: str, percent: int, **metrics: object) -> None:
             updater = getattr(self._run_repository, "update_progress", None)
@@ -243,7 +254,7 @@ class ModelResearchPipeline:
                 raise ValueError(
                     "feature_profile must be auto, price_core or comprehensive"
                 )
-            unknown_models = sorted(set(requested_models) - set(AVAILABLE_MODELS))
+            unknown_models = sorted(set(requested_models) - set(available_models()))
             if unknown_models:
                 raise ValueError(f"unavailable models: {', '.join(unknown_models)}")
             progress("載入時間點正確的歷史特徵", 5)

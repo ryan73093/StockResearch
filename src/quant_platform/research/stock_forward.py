@@ -489,7 +489,12 @@ class StockForwardTracker:
             passed = {str(row.get("rule_hash")) for row in payload.get("graded") or [] if row.get("passed")}
             if passed and payload.get("cutoff"):
                 lists[payload["cutoff"]] = passed
-        return chain(self.archived() + self.records(), lists, today, self._costs)
+        # 2026-12-07: read an account at a time (``chain_files``); the files parsed whole only when a line is not
+        # written the way the tracker writes them
+        found = chain_files([self._folder / "log-archive.jsonl", self.log_path], lists, today, self._costs)
+        if found is None:
+            found = chain(self.archived() + self.records(), lists, today, self._costs)
+        return found
 
     def records(self) -> list[dict[str, object]]:
         if not self.log_path.is_file():
@@ -1520,6 +1525,17 @@ def chain(records: list[dict], lists: dict[str, set[str]], today: date, costs=No
     2026-11-18 (docs/research/results.md「前向 51 天各類模型為什麼落後」: from 9/1 to 11/17 0050 fell 14% and who led was
     mostly who moved less with it): ``beta`` — the slope of the rule's daily return (both sold) on 0050's over the
     record's sessions, None under CHAIN_BETA_LEAST of them. A description beside the excess, not part of the tier."""
+    by_account: dict[tuple[str, str], dict[str, dict]] = {}
+    for record in records:
+        by_account.setdefault((record["rule_hash"], str(record.get("since"))), {})[record["date"]] = record
+    if costs is not None:
+        for key, days in by_account.items():
+            by_account[key] = _counted_days(days, costs)
+    return _chain_accounts(by_account, chain_runs(lists, today))
+
+
+def chain_runs(lists: dict[str, set[str]], today: date) -> dict[str, list[str]]:
+    """Rule hash → its latest run of consecutive months up to ``today``'s month on the monthly lists (``chain``)."""
     from quant_platform.research.rolling import cutoff_for
 
     months, month = [], CHAIN_START
@@ -1527,21 +1543,8 @@ def chain(records: list[dict], lists: dict[str, set[str]], today: date, costs=No
         months.append(month)
         year, number = int(month[:4]), int(month[5:])
         month = f"{year + number // 12}-{number % 12 + 1:02d}"
-    by_account: dict[tuple[str, str], dict[str, dict]] = {}
-    for record in records:
-        by_account.setdefault((record["rule_hash"], str(record.get("since"))), {})[record["date"]] = record
-    if costs is not None:
-        # 2026-10-30 (使用者：我拿到的才叫賺，拿到的才叫賠；同類的地方直接照做): the T0 judgment chains the money counted
-        # each day (``kept_by_day``: a gain once sold, every loss) against 0050 sold that day, not the held stocks at
-        # their close
-        for key, days in by_account.items():
-            counted = kept_by_day([days[day] for day in sorted(days)], costs)
-            by_account[key] = {day: {**record, "value": counted[day]["cash_back"],
-                                     "sold_value": counted[day]["cash_back"] + counted[day]["paper"],
-                                     "benchmark_value": counted[day]["bench_back"]} for day, record in days.items()}
-    output: dict[str, dict[str, object]] = {}
-    hashes = {key for passed in lists.values() for key in passed}
-    for rule_hash in hashes:
+    found: dict[str, list[str]] = {}
+    for rule_hash in {key for passed in lists.values() for key in passed}:
         run: list[str] = []
         for month in months:
             cutoff = cutoff_for(date(int(month[:4]), int(month[5:]), 1))
@@ -1549,15 +1552,100 @@ def chain(records: list[dict], lists: dict[str, set[str]], today: date, costs=No
                 run.append(month)
             else:
                 run = []
-        if not run:
+        if run:
+            found[rule_hash] = run
+    return found
+
+
+def _since_of(month: str) -> str:
+    """The first day of the forward account of ``month``'s list: the day after that list's cutoff."""
+    from quant_platform.research.rolling import cutoff_for
+
+    return (cutoff_for(date(int(month[:4]), int(month[5:]), 1)) + timedelta(days=1)).isoformat()
+
+
+def _counted_days(days: dict[str, dict], costs) -> dict[str, dict]:
+    """One account's days as the T0 judgment counts them. 2026-10-30 (使用者：我拿到的才叫賺，拿到的才叫賠；同類的地方直接
+    照做): the money counted each day (``kept_by_day``: a gain once sold, every loss) against 0050 sold that day, not
+    the held stocks at their close."""
+    counted = kept_by_day([days[day] for day in sorted(days)], costs)
+    return {day: {**record, "value": counted[day]["cash_back"],
+                  "sold_value": counted[day]["cash_back"] + counted[day]["paper"],
+                  "benchmark_value": counted[day]["bench_back"]} for day, record in days.items()}
+
+
+_RULE_MARK, _SINCE_MARK, _DAY_MARK = b'"rule_hash": "', b'"since": "', b'"date": "'
+_CHAIN_READS = ("contributed", "value", "sold_value", "benchmark_value")
+
+
+def _marked(line: bytes, marker: bytes) -> str | None:
+    """The text after ``marker`` up to the next quote (the tracker writes its records with json.dumps's own spacing —
+    ``_offsets`` reads the log the same way); None when the line does not have it."""
+    at = line.find(marker)
+    if at < 0:
+        return None
+    begin = at + len(marker)
+    return line[begin:line.find(b'"', begin)].decode("utf-8", "replace")
+
+
+def chain_files(paths: list[Path], lists: dict[str, set[str]], today: date, costs=None) -> dict[str, dict[str, object]] | None:
+    """``chain`` over the record files without parsing them whole (2026-12-07: the 1.4 GB archive and the 561 MB log
+    parsed whole took 75 s and held 11 GB; this way 36 s and 1.5 GB, the same 4,791 records). ``paths`` in the order
+    their records count — a later line of the same account and day replaces an earlier one, the archive then the log.
+    The first pass reads each line's account and day from its bytes and notes where the lines of the accounts a run
+    reads are; the second parses those, an account at a time, and keeps of each day the four numbers the chain reads.
+    None when a line is not written the way the tracker writes them — the caller then parses the files whole."""
+    runs = chain_runs(lists, today)
+    wanted = {(rule_hash, _since_of(month)) for rule_hash, run in runs.items() for month in run}
+    where: dict[tuple[str, str], dict[str, tuple[int, int]]] = {}
+    for number, path in enumerate(paths):
+        if not path.is_file():
             continue
+        with open(path, "rb") as handle:
+            position = 0
+            for line in handle:
+                rule_hash, since = _marked(line, _RULE_MARK), _marked(line, _SINCE_MARK)
+                if rule_hash is None or (since is None and b'"since"' in line):
+                    if line.strip():
+                        return None
+                elif (rule_hash, since) in wanted:
+                    day = _marked(line, _DAY_MARK)
+                    if day is None:
+                        return None
+                    where.setdefault((rule_hash, since), {})[day] = (number, position)
+                position += len(line)
+    by_account: dict[tuple[str, str], dict[str, dict]] = {}
+    handles: dict[int, object] = {}
+    try:
+        for key, days in where.items():
+            records = {}
+            for day, (number, position) in sorted(days.items(), key=lambda pair: pair[1]):
+                if number not in handles:
+                    handles[number] = open(paths[number], "rb")
+                handles[number].seek(position)
+                record = json.loads(handles[number].readline())
+                if (record.get("rule_hash"), str(record.get("since")), record.get("date")) != (*key, day):
+                    return None
+                records[day] = record
+            counted = _counted_days(records, costs) if costs is not None else records
+            by_account[key] = {day: {name: row[name] for name in _CHAIN_READS if name in row} for day, row in counted.items()}
+    finally:
+        for handle in handles.values():
+            handle.close()
+    return _chain_accounts(by_account, runs)
+
+
+def _chain_accounts(by_account: dict[tuple[str, str], dict[str, dict]], runs: dict[str, list[str]]) -> dict[str, dict[str, object]]:
+    """``chain``'s record of each rule from its accounts' days (``contributed``, ``value``, ``benchmark_value`` and,
+    when counted, ``sold_value``) over its run of months."""
+    output: dict[str, dict[str, object]] = {}
+    for rule_hash, run in runs.items():
         rule_units, sold_units, base_units, sessions = 1.0, 1.0, 1.0, 0
         parts, moves = [], []
         for position, month in enumerate(run):
             units_before, base_before, sessions_before, first_day, last_day = rule_units, base_units, sessions, None, None
             sold_before = sold_units
-            cutoff = cutoff_for(date(int(month[:4]), int(month[5:]), 1))
-            since = (cutoff + timedelta(days=1)).isoformat()
+            since = _since_of(month)
             days = dict(by_account.get((rule_hash, since), {}))
             ordered = sorted(days)
             if not position and ordered:             # the account's first session, against the money put in

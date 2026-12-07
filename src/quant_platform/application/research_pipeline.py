@@ -12,9 +12,9 @@ from quant_platform.application.backtest_research import BacktestResearchPipelin
 from quant_platform.application.ensemble_research import EnsemblePipelineResult, EnsembleResearchPipeline
 from quant_platform.application.portfolio_research import PortfolioPipelineResult, PortfolioResearchPipeline
 from quant_platform.application.model_research import (
-    AVAILABLE_MODELS,
     ModelPipelineResult,
     ModelResearchPipeline,
+    available_models,
 )
 from quant_platform.application.decision_support import DecisionPipelineResult, DailyDecisionPipeline
 from quant_platform.application.taiwan_data import TaiwanDataPipeline, TaiwanDataPipelineResult
@@ -140,7 +140,7 @@ class DailyResearchPipeline:
                 feature_result = self._feature_label_pipeline.run(
                     market, now=now, symbols=symbols
                 )
-            if market.upper() == "TW" and "torch_cuda_mlp" in AVAILABLE_MODELS:
+            if market.upper() == "TW" and "torch_cuda_mlp" in available_models():
                 progress("使用 GPU 更新今日模型預測", 16)
                 model_result = self._model_research_pipeline.run(
                     market,

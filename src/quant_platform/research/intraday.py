@@ -119,12 +119,36 @@ def sample(rows: list[dict], size: int = SAMPLE, seed: int = SEED) -> list[dict]
     return output
 
 
-def fetch(base: str | Path, rows: list[dict], token: str, job=None, per_hour: int = 2400) -> dict[str, int]:
-    """One request a stock and fill day (stored; a stored day is not asked again); at most ``per_hour``."""
+REFUSED_STOP = 5          # stocks in a row the source refuses (an HTTP 4xx): the rest is not asked
+UNREACHED_STOP = 10       # stocks in a row not fetched after three tries each
+
+
+def _refusal(error: urllib.error.HTTPError) -> str:
+    """What the source said (its ``msg`` only — the answer also carries the end of the token)."""
+    try:
+        text = error.read().decode("utf-8", "replace")
+    except Exception:
+        return ""
+    try:
+        return str(json.loads(text).get("msg") or "")[:200]
+    except (ValueError, AttributeError):
+        return text[:200] if "token" not in text.lower() else ""
+
+
+def fetch(base: str | Path, rows: list[dict], token: str, job=None, per_hour: int = 2400) -> dict[str, object]:
+    """One request a stock and fill day (stored; a stored day is not asked again); at most ``per_hour``.
+
+    2026-12-07: after the paid plan ended the source answered every request HTTP 400 "Your level is register", and
+    each of the 1,485 days was tried three times, 30 s apart — a registered worker job of 37 hours, during which
+    nothing may be deployed (12/01 and 12/03: 963 and 1,188 days asked, none fetched, 25 and 30 hours). The fetch now
+    ends, and ``stopped`` says why, when the source says the account may not read the data (a 4xx naming the user
+    level), refuses ``REFUSED_STOP`` stocks in a row, or ``UNREACHED_STOP`` in a row cannot be fetched; the next run
+    asks again for what is not stored."""
     from quant_platform.research.history.finmind import URL, QuotaReached
 
     wanted = sorted({(row["code"], row["filled"]) for row in rows})
-    asked = errors = 0
+    asked = errors = refused_row = unreached_row = 0
+    stopped: str | None = None
     for number, (code, day) in enumerate(wanted):
         target = path_for(base, code, date.fromisoformat(day))
         if target.is_file():
@@ -134,6 +158,7 @@ def fetch(base: str | Path, rows: list[dict], token: str, job=None, per_hour: in
         query = urllib.parse.urlencode({"dataset": DATASET, "data_id": code, "start_date": day, "end_date": day})
         request = urllib.request.Request(f"{URL}?{query}", headers={"Authorization": f"Bearer {token}",
                                                                      "User-Agent": "StockResearch/1.0"})
+        fetched = refused = False
         for attempt in range(3):
             try:
                 with urllib.request.urlopen(request, timeout=60) as response:
@@ -143,15 +168,37 @@ def fetch(base: str | Path, rows: list[dict], token: str, job=None, per_hour: in
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(gzip.compress(json.dumps(payload.get("data") or []).encode("utf-8")))
                 asked += 1
+                fetched = True
                 break
             except QuotaReached:
                 time.sleep(3600)
+            except urllib.error.HTTPError as error:
+                if 400 <= error.code < 500 and error.code not in (402, 408, 429):
+                    # the request itself is refused: asking again in 30 s gets the same answer
+                    said = _refusal(error)
+                    errors += 1
+                    refused = True
+                    refused_row += 1
+                    if "level" in said.lower() or refused_row >= REFUSED_STOP:
+                        stopped = f"資料來源拒絕（HTTP {error.code}）：{said or '沒有說明'}"
+                    break
+                if attempt == 2:
+                    errors += 1
+                time.sleep(30)
             except (urllib.error.URLError, TimeoutError, ValueError):
                 if attempt == 2:
                     errors += 1
                 time.sleep(30)
+        if fetched:
+            refused_row = unreached_row = 0
+        elif not refused:
+            unreached_row += 1
+            if unreached_row >= UNREACHED_STOP:
+                stopped = f"連續 {UNREACHED_STOP} 檔抓不到（連不上或回應不對）"
+        if stopped:
+            break
         time.sleep(3600 / per_hour)
-    return {"wanted": len(wanted), "asked": asked, "errors": errors}
+    return {"wanted": len(wanted), "asked": asked, "errors": errors, "stopped": stopped}
 
 
 def forward_buys(research: str | Path, since: date | None = None, until: date | None = None) -> list[dict[str, object]]:

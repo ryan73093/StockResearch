@@ -92,23 +92,24 @@ def test_the_chained_record_is_not_worked_out_again_by_the_next_process_until_th
     first = StockForwardTracker(tmp_path, experiments=False).chained(today)
     assert first["A"]["sessions"] == 2 and memo.path_of(tmp_path, "chained").is_file()
 
-    parsed = []
-    real = stock_forward._lines
-    monkeypatch.setattr(stock_forward, "_lines", lambda path: parsed.append(path.name) or real(path))
+    worked = []
+    real = stock_forward.chain_files
+    monkeypatch.setattr(stock_forward, "chain_files", lambda paths, *rest: worked.append([path.name for path in paths])
+                        or real(paths, *rest))
+    files = ["log-archive.jsonl", "log.jsonl"]
     _another_process()
-    assert StockForwardTracker(tmp_path, experiments=False).chained(today) == first and parsed == []   # nothing read
+    assert StockForwardTracker(tmp_path, experiments=False).chained(today) == first and worked == []   # nothing read
     _another_process()
     assert StockForwardTracker(tmp_path, experiments=False).chained(date(2026, 10, 6)) == first        # another day:
-    assert parsed == ["log.jsonl"]                                                                    # worked out again
+    assert worked == [files]                                                                          # worked out again
     with open(folder / "log.jsonl", "a", encoding="utf-8") as handle:                                  # a day recorded
         handle.write(json.dumps(rec("2026-10-02", 121.0, 102.01), ensure_ascii=False) + "\n")
     _another_process()
     assert StockForwardTracker(tmp_path, experiments=False).chained(date(2026, 10, 6))["A"]["sessions"] == 3
     (tmp_path / "rolling" / "2026-09-30.json").write_text(json.dumps({"cutoff": "2026-09-30", "graded": []}), encoding="utf-8")
-    del parsed[:]
     _another_process()
     StockForwardTracker(tmp_path, experiments=False).chained(date(2026, 10, 6))                        # a new monthly list
-    assert parsed == ["log.jsonl"]
+    assert worked == [files, files, files]
 
 
 def test_the_summary_reads_the_records_once_and_the_final_validation_whenever_the_register_changes(tmp_path, monkeypatch):

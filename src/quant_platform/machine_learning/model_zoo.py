@@ -157,6 +157,18 @@ SKLEARN_AVAILABLE = find_spec("sklearn") is not None
 XGBOOST_AVAILABLE = find_spec("xgboost") is not None
 LIGHTGBM_AVAILABLE = find_spec("lightgbm") is not None
 CATBOOST_AVAILABLE = find_spec("catboost") is not None
+_ASKED: dict[str, object] = {}
+
+
+def torch_cuda_available() -> bool:
+    """Whether torch sees a CUDA device: asked when someone needs to know, once a process. 2026-12-07: it was asked
+    while this module loaded, so every process loading the web code (the site, the scheduler, a warm-up round every
+    five minutes) imported torch — 0.9 GB of commit each — for a list only the models page and the model jobs read."""
+    if "cuda" not in _ASKED:
+        _ASKED["cuda"] = _torch_cuda_available()
+    return bool(_ASKED["cuda"])
+
+
 def _torch_cuda_available() -> bool:
     if find_spec("torch") is None:
         return False
@@ -165,9 +177,6 @@ def _torch_cuda_available() -> bool:
         return bool(torch.cuda.is_available())
     except Exception:
         return False
-
-
-TORCH_CUDA_AVAILABLE = _torch_cuda_available()
 
 
 class TorchCudaMlpRegressor:
@@ -295,19 +304,33 @@ class SklearnSvmRegressor:
         return np.asarray(self._model.predict(features), dtype=float)
 
 
-MODEL_CATALOG = (
-    ModelSpec("historical_mean", "baseline", "numpy", True, "訓練區間平均報酬基準，用來檢查複雜模型是否真的更好"),
-    ModelSpec("ridge_linear", "linear", "numpy", True, "帶正則化的線性報酬模型；支援 AutoML 調整懲罰強度", "alpha：0.1～100（對數）"),
-    ModelSpec("bagged_stumps", "tree_ensemble", "numpy", True, "以重抽樣決策樹樁降低單一模型變異", "樹數：20／40／60／80"),
-    ModelSpec("gradient_boosted_stumps", "boosting", "numpy", True, "依序修正殘差的淺層提升模型", "樹數：20～80；學習率：0.02～0.15"),
-    ModelSpec("random_forest", "tree_ensemble", "scikit-learn", SKLEARN_AVAILABLE, "隨機森林；支援 AutoML 調整樹數、深度與葉節點樣本", "樹數：80～200；深度：3～8；葉樣本：5～20；特徵比：0.5～1.0"),
-    ModelSpec("svm_rbf", "kernel", "scikit-learn", SKLEARN_AVAILABLE, "支援向量迴歸；自動標準化並調整 C、epsilon 與 gamma", "C：0.05～10；epsilon：0.001～0.05；gamma：scale／auto"),
-    ModelSpec("torch_cuda_mlp", "deep_learning", "PyTorch CUDA", TORCH_CUDA_AVAILABLE, "使用 GPU 訓練的表格型多層感知器；與 CPU 模型使用相同樣本外切分", "固定結構基準，避免額外調參污染樣本外資料"),
-    ModelSpec("xgboost", "boosting", "xgboost", XGBOOST_AVAILABLE, "選用套件 Adapter；尚未納入 v1 自動搜尋"),
-    ModelSpec("lightgbm", "boosting", "lightgbm", LIGHTGBM_AVAILABLE, "選用套件 Adapter；尚未納入 v1 自動搜尋"),
-    ModelSpec("catboost", "boosting", "catboost", CATBOOST_AVAILABLE, "選用套件 Adapter；尚未納入 v1 自動搜尋"),
-    ModelSpec("lstm_gru_transformer", "deep_learning", "pytorch", False, "長序列模型，待資料量與序列驗證環境成熟後導入"),
-)
+def model_catalog() -> tuple[ModelSpec, ...]:
+    """The models and whether each can run here; the CUDA one asks torch (``torch_cuda_available``), so the list is
+    made when first read."""
+    if "catalog" not in _ASKED:
+        _ASKED["catalog"] = (
+            ModelSpec("historical_mean", "baseline", "numpy", True, "訓練區間平均報酬基準，用來檢查複雜模型是否真的更好"),
+            ModelSpec("ridge_linear", "linear", "numpy", True, "帶正則化的線性報酬模型；支援 AutoML 調整懲罰強度", "alpha：0.1～100（對數）"),
+            ModelSpec("bagged_stumps", "tree_ensemble", "numpy", True, "以重抽樣決策樹樁降低單一模型變異", "樹數：20／40／60／80"),
+            ModelSpec("gradient_boosted_stumps", "boosting", "numpy", True, "依序修正殘差的淺層提升模型", "樹數：20～80；學習率：0.02～0.15"),
+            ModelSpec("random_forest", "tree_ensemble", "scikit-learn", SKLEARN_AVAILABLE, "隨機森林；支援 AutoML 調整樹數、深度與葉節點樣本", "樹數：80～200；深度：3～8；葉樣本：5～20；特徵比：0.5～1.0"),
+            ModelSpec("svm_rbf", "kernel", "scikit-learn", SKLEARN_AVAILABLE, "支援向量迴歸；自動標準化並調整 C、epsilon 與 gamma", "C：0.05～10；epsilon：0.001～0.05；gamma：scale／auto"),
+            ModelSpec("torch_cuda_mlp", "deep_learning", "PyTorch CUDA", torch_cuda_available(), "使用 GPU 訓練的表格型多層感知器；與 CPU 模型使用相同樣本外切分", "固定結構基準，避免額外調參污染樣本外資料"),
+            ModelSpec("xgboost", "boosting", "xgboost", XGBOOST_AVAILABLE, "選用套件 Adapter；尚未納入 v1 自動搜尋"),
+            ModelSpec("lightgbm", "boosting", "lightgbm", LIGHTGBM_AVAILABLE, "選用套件 Adapter；尚未納入 v1 自動搜尋"),
+            ModelSpec("catboost", "boosting", "catboost", CATBOOST_AVAILABLE, "選用套件 Adapter；尚未納入 v1 自動搜尋"),
+            ModelSpec("lstm_gru_transformer", "deep_learning", "pytorch", False, "長序列模型，待資料量與序列驗證環境成熟後導入"),
+        )
+    return _ASKED["catalog"]
+
+
+def __getattr__(name: str):
+    """``MODEL_CATALOG`` and ``TORCH_CUDA_AVAILABLE`` under the names they had, worked out when first read."""
+    if name == "MODEL_CATALOG":
+        return model_catalog()
+    if name == "TORCH_CUDA_AVAILABLE":
+        return torch_cuda_available()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def build_model(name: str, parameters: dict[str, Any] | None = None) -> Regressor:
