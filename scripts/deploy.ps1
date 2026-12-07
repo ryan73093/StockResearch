@@ -56,6 +56,13 @@ try {
     if ($HomeAuthOnly) {
         & $python (Join-Path $PSScriptRoot 'deploy-home-auth.py')
     } else {
+        # 2026-12-07: setuptools copies build\lib into what it installs. The course modules removed from src on
+        # 12/01 (learning, dashboard/learn.py) were still there and were installed again by every deploy, so the
+        # installed code never had the source's stamp (dashboard/warm.py code_stamp): the views computed above were
+        # computed a second time below with the site down (16:29 deploy: 8 minutes instead of 4). The folder is
+        # build output; pip writes it again.
+        $staleBuild = Join-Path $projectRoot 'build\lib'
+        if (Test-Path -LiteralPath $staleBuild) { Remove-Item -LiteralPath $staleBuild -Recurse -Force }
         & $python -m pip install . -q --disable-pip-version-check
     }
     if ($LASTEXITCODE -ne 0) { throw 'pip install failed; services are stopped. Fix the error and run this script again.' }

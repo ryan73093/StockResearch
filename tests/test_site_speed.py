@@ -251,6 +251,10 @@ def test_deploy_computes_the_views_before_it_stops_the_site():
     stopped = deploy.index("& powershell.exe @stopArguments")
     assert asked < computed < stopped
     installed, checked = deploy.index("pip install ."), deploy.index("warm.prepared(")
+    # 2026-12-07: build\\lib still held modules removed from src and they were installed again each time — the
+    # installed code never had the source's stamp and the views were computed twice; cleared before the install
+    assert stopped < deploy.index("Remove-Item -LiteralPath $staleBuild -Recurse -Force") < installed
+    assert "Join-Path $projectRoot 'build\\lib'" in deploy
     assert stopped < installed < checked < deploy.index("'start-services.ps1'")     # and again if the code had changed
     searched = deploy.index("/research/knowledge?q=")                  # the search model, read before "done"
     assert deploy.index("'start-services.ps1'") < searched < deploy.index("catch {", searched)      # never fails it
