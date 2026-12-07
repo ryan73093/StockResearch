@@ -2,6 +2,12 @@
 
 每輪交付一筆，最新在最上方。記錄目標、做法、測試結果、證據、commit 與回復方式。v3.9 以前的研究平台版本紀錄見 [`docs/archive/module-status-v2.7-v3.9.md`](docs/archive/module-status-v2.7-v3.9.md)。
 
+## 2026-12-07 19:00 — 網站背景更新每輪佔多少：量到了，還沒改
+
+- 18:48 記憶體又偏緊（實體可用 12 GB、可承諾剩 7 GB）：Ollama 27 GB（別的對話）、`C:\Dev\AdelieUE` 的 UnrealEditor 無人值守執行 19 GB（不是這個對話的，沒有碰）、本專案網站的背景更新 `python -m quant_platform.dashboard.warm` 11 GB、`hotveto` 8 GB。背景更新那一輪 18:50 跑完後回到可用 55 GB；`hotveto` 沒有停。17:37 那次尖峰裡的「12 GB 的 python」也是它。
+- 量（`build/diag_warm_memory.py`，每個頁面資料算一次、不寫檔）：程序起始 2.0 GB；`chained`（串接前向）75 秒、算完 6.8 GB——190 MB 的前向紀錄整份讀進來佔 4.7 GB，之後一直留著；`pool:seed` 72 秒、`dashboard` 80 秒、`roles` 74 秒、`distribution` 25 秒、`status` 18 秒；全部算完 7.3～7.6 GB，約 6 分鐘。網站每 5 分鐘開一輪（`dashboard/app.py`），所以大半時間都有一個這樣的程序。
+- 下一步（交接檔）：前向紀錄與登記簿沒變的時候不重讀、不重算（每輪先比檔案的時間與大小）；前向紀錄只留用得到的欄位。這次沒有改程式。
+
 ## 2026-12-07 18:43 — 完整測試 1 個沒過：聊天視窗的計時測試在機器忙時誤判，測試改了
 
 - 18:25～18:38 的完整測試：1,564 個過、1 個沒過（`tests/test_site_chat.py::test_a_slow_step_says_how_long_it_has_been_going_on`）。單獨重跑 5 次過 3 次。
