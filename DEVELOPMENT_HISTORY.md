@@ -2,6 +2,12 @@
 
 每輪交付一筆，最新在最上方。記錄目標、做法、測試結果、證據、commit 與回復方式。v3.9 以前的研究平台版本紀錄見 [`docs/archive/module-status-v2.7-v3.9.md`](docs/archive/module-status-v2.7-v3.9.md)。
 
+## 2026-12-07 13:46 — 「拿掉深度學習前一成」開跑前：判定、批次、流程
+
+- 判定先寫在 `docs/research/results.md`「拿掉深度學習前一成」：看回測裡 0050 靠權值股撐住的月份，原版是不是本來就比新版少 2 點以上。
+- 批次 `nodeep`（`daily.no_deep_twin`、`daily.no_deep_sample`，300 個）、流程兩支腳本都補上；不改引擎。測試 `tests/test_research_nodeep.py` 3 個過。
+- 15:50 以後才開跑。回復：`stop-research.ps1 -Name nodeep -Reason …`。
+
 ## 2026-12-07 13:41 — 11 月哪些因子的規則輸最多：深度學習前一成
 
 - 讀法先寫、先 commit，再跑 `build/measure_november_factors.py`（只讀前向紀錄與月名單）。2,827 個規則。
