@@ -27,7 +27,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
-from quant_platform.research import files
+from quant_platform.research import files, memo
 from quant_platform.research.costs import CostModel, broker_costs
 from quant_platform.research.legacy_challenger import BENCHMARK, simulate
 from quant_platform.research.registry import TrialRegistry
@@ -470,10 +470,16 @@ class StockForwardTracker:
         lists_folder = rolling_folder(self._base)
         paths = [self.log_path, self._folder / "log-archive.jsonl",
                  *(sorted(lists_folder.glob("*.json")) if lists_folder.is_dir() else [])]
-        key = (str(self._folder.resolve()), today.isoformat(),
-               tuple((str(path), path.stat().st_mtime_ns, path.stat().st_size) if path.is_file() else 0 for path in paths))
+        key = (str(self._folder.resolve()), today.isoformat(), str(self._costs), memo.signature(paths, self._base))
         if _CHAINED.get("key") == key:
             return {rule: dict(value) for rule, value in _CHAINED["value"].items()}
+        # 2026-12-07 (the pages' warm-up read the 561 MB log and the 1.4 GB archive again every five minutes, 75 s and
+        # several GB a round): kept on disk too — another process asking about the same files reads the result
+        found = memo.remembered(self._base, "chained", key[1:], lambda: self._chained(lists_folder, today))
+        _CHAINED.update(key=key, value=found)
+        return {rule: dict(value) for rule, value in found.items()}
+
+    def _chained(self, lists_folder: Path, today: date) -> dict[str, dict[str, object]]:
         lists: dict[str, set[str]] = {}
         for path in sorted(lists_folder.glob("*.json")) if lists_folder.is_dir() else []:
             try:
@@ -483,9 +489,7 @@ class StockForwardTracker:
             passed = {str(row.get("rule_hash")) for row in payload.get("graded") or [] if row.get("passed")}
             if passed and payload.get("cutoff"):
                 lists[payload["cutoff"]] = passed
-        found = chain(self.archived() + self.records(), lists, today, self._costs)
-        _CHAINED.update(key=key, value=found)
-        return {rule: dict(value) for rule, value in found.items()}
+        return chain(self.archived() + self.records(), lists, today, self._costs)
 
     def records(self) -> list[dict[str, object]]:
         if not self.log_path.is_file():
@@ -830,11 +834,18 @@ class StockForwardTracker:
         """Per tracked rule: the latest record, days recorded, the latest trades and any problem. 2026-10-20: kept until
         the records, the accounts, the rebase marks or the trial registry change (the research pages ask up to three
         times a view; 264 accounts, 9,232 records took about 1.2 s each)."""
-        paths = (self.log_path, self.tracked_path, self.rebases_path, Path(self._base) / "trials.jsonl")
-        key = (str(self._folder.resolve()), str(self._costs),
-               tuple((path.stat().st_mtime_ns, path.stat().st_size) if path.is_file() else 0 for path in paths))
+        own = (str(self._folder.resolve()), str(self._costs),
+               memo.signature((self.log_path, self.tracked_path, self.rebases_path), self._base))
+        key = (own, memo.signature([Path(self._base) / "trials.jsonl"]))
         if _SUMMARY.get("key") != key:
-            _SUMMARY.update(key=key, rows=self._summary())
+            # 2026-12-07: the part read from the records (the 561 MB log) is kept apart from the final validation read
+            # from the register — a batch writes the register every minute, the log changes once a day — and on disk
+            # (memo.py), so another process asking about the same files does not parse the log again
+            if _SUMMARY.get("own") != own:
+                _SUMMARY.update(own=own, plain=memo.remembered(self._base, "forward-summary", own[1:],
+                                                               lambda: self._summary(finals={})))
+            finals = final_validation(self._base)
+            _SUMMARY.update(key=key, rows=[{**row, "final": finals.get(row["rule_hash"])} for row in _SUMMARY["plain"]])
         return [dict(row) for row in _SUMMARY["rows"]]
 
     def kept_of(self, rule_hash: str, through: date | None = None) -> dict[str, object] | None:
@@ -853,13 +864,13 @@ class StockForwardTracker:
         """2026-10-28: ``summary``'s row of one account, from its own records only (a rule's page)."""
         return next(iter(self._summary(rule_hash)), None)
 
-    def _summary(self, only: str | None = None) -> list[dict[str, object]]:
+    def _summary(self, only: str | None = None, finals: dict | None = None) -> list[dict[str, object]]:
         from quant_platform.research.holding import named
 
         records = self.records_of(only) if only else self.records()
         marks = self.rebases()
         problems = reconcile(records, marks)
-        finals = final_validation(self._base)
+        finals = final_validation(self._base) if finals is None else finals
         rows = []
         by_rule: dict[str, list[dict[str, object]]] = {}
         for record in records:

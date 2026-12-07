@@ -206,16 +206,26 @@ def forward(research: str | Path, start: str, named: dict[str, str] | None = Non
     (fees, tax, slippage), against the same money in 0050; ``named``: rule hash → label, those accounts' own lines."""
     from quant_platform.research.stock_forward import StockForwardTracker, kept_by_day
 
+    from quant_platform.research import memo
+
     tracker = StockForwardTracker(research)
     live = {item["rule_hash"] for item in tracker.tracked() if not item.get("stopped") and item.get("since") == start}
-    accounts: dict[str, dict[str, dict]] = {}
-    for record in tracker.records():
-        if record["rule_hash"] in live and str(record.get("since")) == start:
-            accounts.setdefault(record["rule_hash"], {})[record["date"]] = record
-    by_day: dict[str, dict[str, dict]] = {}
-    for rule_hash, days in accounts.items():     # 2026-10-29 (使用者：我拿到的才叫賺): the result counted each day
-        for day, counted in kept_by_day([days[day] for day in sorted(days)], tracker._costs).items():
-            by_day.setdefault(day, {})[rule_hash] = counted
+
+    def counted_by_day() -> dict[str, dict[str, dict]]:
+        accounts: dict[str, dict[str, dict]] = {}
+        for record in tracker.records():
+            if record["rule_hash"] in live and str(record.get("since")) == start:
+                accounts.setdefault(record["rule_hash"], {})[record["date"]] = record
+        found: dict[str, dict[str, dict]] = {}
+        for rule_hash, days in accounts.items():     # 2026-10-29 (使用者：我拿到的才叫賺): the result counted each day
+            for day, counted in kept_by_day([days[day] for day in sorted(days)], tracker._costs).items():
+                found.setdefault(day, {})[rule_hash] = counted
+        return found
+
+    # 2026-12-07: every account's every day comes from the whole log (561 MB); kept on disk until the log or the
+    # accounts' list change, so the overview's chart does not parse it again every warm-up round
+    by_day = memo.remembered(research, "forward-days", (start, str(tracker._costs), memo.signature(
+        (tracker.log_path, tracker.tracked_path), research)), counted_by_day)
     series = []
     for day in sorted(by_day):
         cashed = by_day[day]
