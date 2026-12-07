@@ -6965,6 +6965,50 @@ def hot_veto_sample() -> list:
     return [twin for _hash, twins in drawn for twin in twins]
 
 
+LARGE_CAP_COUNT = 150         # large_cap_twin: the picks come from this many of the largest listed stocks
+
+
+def large_cap_twin(spec: dict, trial: int):
+    """The rule ``spec`` picking only among the LARGE_CAP_COUNT largest listed stocks by market value (``large_caps``:
+    the picks still get equal amounts), nothing else changed."""
+    from quant_platform.research.holding import style_of
+
+    tail = f"・只在市值前 {LARGE_CAP_COUNT} 大裡挑（#{trial}）｜持有：{style_of(spec) or '固定持有 20 天'}"
+    stem = str(spec.get("name") or "").split("｜")[0]
+    name = stem[:max(4, 80 - len(tail) - 1)] + ("…" if len(stem) > 80 - len(tail) - 1 else "") + tail
+    return DailyRule.model_validate({**spec, "large_caps": LARGE_CAP_COUNT, "name": name})
+
+
+def large_cap_sample() -> list:
+    """2026-12-07 (docs/research/results.md「只在市值前 150 大裡挑」, written before the run): drawn the way
+    hot_veto_sample draws — the register as it was at HOT_VETO_DRAWN, the latest passing single rules without a veto
+    whose result runs to RECENT_END, by the SHA-256 of the rule hash (no result read), US_HOT_SAMPLE of them — leaving
+    out a rule already limited by market value; each with ``large_caps``, against its own original."""
+    import hashlib
+    import json as _json
+
+    from quant_platform.research.registry import TrialRegistry, newest
+
+    research = Path("instance") / "research"
+    records = [record for record in TrialRegistry(research / "trials.jsonl").records() if record.created_at < HOT_VETO_DRAWN]
+    latest = newest(records, lambda record: record.kind == "candidate" and record.period == "recent")
+    items = []
+    for record in latest.values():
+        if tier(record.metrics or {})[0] not in PASSING_TIERS or (record.metrics or {}).get("end") != RECENT_END.isoformat():
+            continue
+        try:
+            spec = _json.loads((research / "reports" / record.report_file).read_text(encoding="utf-8"))["spec"]
+        except (OSError, ValueError, KeyError):
+            continue
+        if spec.get("kind") == "blend" or spec.get("exclude", "none") != "none" or spec.get("large_caps"):
+            continue
+        if spec.get("vol_scale") in (*MARKET_WAIT, "us_hot_half5"):
+            continue
+        items.append((record.spec_hash, large_cap_twin(spec, record.trial_id)))
+    drawn = sorted(items, key=lambda item: hashlib.sha256(item[0].encode()).hexdigest())[:US_HOT_SAMPLE]
+    return [twin for _hash, twin in drawn]
+
+
 def us_hot_twins_rest() -> list:
     """2026-12-04 (docs/research/results.md「空頭防護第十六版」, written before the run): the same twin for every other
     latest passing single rule with the half guard — the sample of bear15 passed; a twin whose settings are registered
@@ -7598,6 +7642,7 @@ BATCHES["bear17"] = wait_twins_sample             # 2026-12-07
 BATCHES["bear18"] = us_hot_wait_sample
 BATCHES["nodeep"] = no_deep_sample
 BATCHES["hotveto"] = hot_veto_sample
+BATCHES["largecap150"] = large_cap_sample
 BATCHES["smc2"] = smc2_batch                   # 2026-11-25
 BATCHES["smcveto"] = smc_veto_batch
 BATCHES["smcveto2"] = smc_veto_deep_batch
