@@ -77,6 +77,9 @@ def test_todays_orders_from_the_table_equal_the_orders_once_the_files_have_today
     first = after_close.prepare(early / "history", early, today, table(today, len(days) - 1), now=moment, min_rows=1)
     second = after_close.prepare(late / "history", late, today, table(today, len(days) - 1), now=moment, min_rows=1)
     assert first["finished_at"] and first["done"] == first["total"] == 1
+    # 2026-12-07: the report says where the time went (reading the data, each kind of account, writing)
+    assert set(first["seconds"]) == {"load", "blend", "us_hot", "guard", "plain", "save"} and first["seconds"]["load"] >= 0
+    assert sum(first["accounts"].values()) == 1 and after_close.load(early, today)["accounts"] == first["accounts"]
     assert first["rules"][0]["holdings"] == second["rules"][0]["holdings"] and first["rules"][0]["holdings"]
     assert first["rules"][0]["orders"] == second["rules"][0]["orders"]
     assert after_close.load(early, today)["rules"][0]["name"] == RULE.name

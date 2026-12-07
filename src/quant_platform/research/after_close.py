@@ -197,6 +197,7 @@ def prepare(history: Path, research: Path, day: date, payload: object, costs=Non
     tables.mkdir(parents=True, exist_ok=True)
     (tables / f"{day.isoformat()}.table.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     started = (now or datetime.now(TAIPEI)).astimezone(TAIPEI)
+    clock = time.monotonic()
     costs = costs or broker_costs("cathay")
     items = [item for item in StockForwardTracker(research).tracked()
              if not item.get("stopped") and item.get("kind") in ("daily", "blend")
@@ -225,6 +226,11 @@ def prepare(history: Path, research: Path, day: date, payload: object, costs=Non
     fp._memo = {}               # 2026-10-29 (daily.remember): shadows and sleeves shared across the accounts
     names = {row["code"]: row["name"] for row in rows} | _names(history, day.year)
     plan = SeedPlan()
+    # 2026-12-07 (12/01: 5 min 33 s, 12/07: 12 min 57 s, about the same accounts): where the time goes — reading
+    # the data, each kind of account, writing the report — kept in the report (``seconds``, ``accounts``)
+    spent = {"load": round(time.monotonic() - clock, 1), "blend": 0.0, "us_hot": 0.0, "guard": 0.0, "plain": 0.0,
+             "save": 0.0}
+    counted = {"blend": 0, "us_hot": 0, "guard": 0, "plain": 0}
     from quant_platform.research.decisions import DecisionStore
     from quant_platform.research.decisions import key as decision_key
     from quant_platform.research.decisions import rankings as kept_rankings
@@ -239,7 +245,8 @@ def prepare(history: Path, research: Path, day: date, payload: object, costs=Non
     path = folder / f"{day.isoformat()}.json"
     report = {"date": day.isoformat(), "common_start": common_start(day).isoformat(), "engine": ENGINE_VERSION,
               "table_rows": len(rows), "taiex": taiex, "benchmark_close": benchmark,
-              "started_at": started.isoformat(timespec="seconds"), "total": len(items), "rules": output}
+              "started_at": started.isoformat(timespec="seconds"), "total": len(items), "rules": output,
+              "seconds": spent, "accounts": counted}
 
     saved = [0.0, time.monotonic()]          # the report, today's decisions
 
@@ -267,6 +274,11 @@ def prepare(history: Path, research: Path, day: date, payload: object, costs=Non
         # 2026-10-16 (audit): the forward account's own start, so the 15:30 record keeps what these orders say;
         # 2026-10-17: every account starts the day after the month's rolling cutoff (stock_forward.sync)
         start = date.fromisoformat(item["since"])
+        scale = str((item.get("rule") or {}).get("vol_scale") or "none")
+        sort = ("blend" if item.get("kind") == "blend" else "us_hot" if scale.startswith("us_hot_")
+                else "plain" if scale == "none" else "guard")
+        counted[sort] += 1
+        began = time.monotonic()
         try:
             if item.get("kind") == "blend":
                 rule = BlendRule.model_validate(item["rule"])
@@ -282,9 +294,11 @@ def prepare(history: Path, research: Path, day: date, payload: object, costs=Non
                 simulate_daily(data, rule, costs, start, day, ranks, plan, ledger=ledger, snapshots=snapshots,
                                weights=weights, parked=parked, exposure=exposure)
         except Exception as error:                # one bad rule does not stop the others
+            spent[sort] = round(spent[sort] + time.monotonic() - began, 1)
             output.append({"rule_hash": item["rule_hash"], "name": item["name"], "error": str(error)[:200]})
             save(False)
             continue
+        spent[sort] = round(spent[sort] + time.monotonic() - began, 1)
         orders = []
         for entry in ledger:
             if entry["day"] != day or entry["side"] not in ("BUY", "SELL", "BLOCKED"):
@@ -298,7 +312,9 @@ def prepare(history: Path, research: Path, day: date, payload: object, costs=Non
                            for symbol, count in units.items() if count > 0), key=lambda row: -row["value"])
         output.append({"rule_hash": item["rule_hash"], "name": item["name"], "rank": ranks_now.get(item["rule_hash"]),
                        "orders": orders, "holdings": holdings, "cash": round(cash)})
+        began = time.monotonic()
         save(False)
+        spent["save"] = round(spent["save"] + time.monotonic() - began, 1)
     store.save()
     save(True)
     return report
