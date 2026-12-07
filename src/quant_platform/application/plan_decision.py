@@ -43,6 +43,8 @@ class PlanOrder:
     tax: int
     expected_price: float = 0.0
     worst_case: float = 0.0
+    name: str = ""       # 2026-12-07: a rule's order carries the stock's name and its session
+    session: str = ""
 
 
 @dataclass(frozen=True)
@@ -80,7 +82,9 @@ def invest_session(spec: StrategySpec, salary_day: int, today: date, calendar) -
 
 
 class PlanDecisionService:
-    def __init__(self, plans, account, bars, calendar_store, costs: CostModel | None = None) -> None:
+    def __init__(self, plans, account, bars, calendar_store, costs: CostModel | None = None,
+                 research_dir=None) -> None:
+        self._research_dir = research_dir     # where the approved rules and the 13:50 orders are
         self._plans = plans
         self._account = account
         self._bars = bars
@@ -96,6 +100,70 @@ class PlanDecisionService:
                 ]
         return None, []
 
+    def _rule_decision(self, plan, spec, now: datetime) -> PlanDecision:
+        """2026-12-07 (S10-W03): the plan names a rule the owner approved (research/plan_rules.py). Every session after
+        the 13:50 orders are written, the rule's forward account is the target and the owner's own account is brought
+        to the same proportions (research/my_orders.plan — the same reading as the 照規則今天要買賣什麼 page)."""
+        from quant_platform.research import plan_rules
+
+        today = now.date()
+        calendar = self._calendar_store.calendar("TW")
+        base = {"plan_version": plan.version, "strategy": spec.name}
+        if not calendar.is_trading_day(today):
+            return PlanDecision("idle", "今天休市，不需操作", invest_day=calendar.next_trading_day(today),
+                                reasons=["這個規則每個交易日 13:50 的盤後單出來後才列委託。"], **base)
+        broker = BROKERS.get(getattr(plan, "broker", "") or "conservative", BROKERS["conservative"])
+        costs = self._fixed_costs or broker.cost_model()
+        account = self._account.overview(include_shadow=False)
+        held = {str(item.symbol).split(".")[0]: int(item.shares) for item in account.holdings if item.shares > 0}
+        found = plan_rules.today(self._research_dir, spec.rule_hash, float(account.cash), held, today, costs)
+        if found["state"] == "waiting":
+            late = now.time() >= time(14, 30)
+            return PlanDecision(
+                "missing_data" if late else "wait_close",
+                "今天的盤後單沒有產生，沒有委託可列" if late else "今天的委託在 13:50 盤後單算完後列出",
+                invest_day=today, reasons=[
+                    "這個規則每個交易日都可能買賣：13:50 用當天的價格算出規則的持股，再和你的持股比。",
+                    "盤後零股 13:40～14:30 收單。"], **base)
+        if found["state"] == "no_account":
+            return PlanDecision("missing_data", "今天的盤後單裡沒有這個規則的前向帳戶，沒有委託可列", invest_day=today,
+                                reasons=["規則不在這個月的名單上時不會有前向帳戶；到「判定清單」看它現在的狀態。"], **base)
+        result = found["result"]
+        if not result["ok"]:
+            return PlanDecision("missing_data", f"{result.get('reason') or '算不出委託'}", invest_day=today,
+                                reasons=["你的現金與持股以「持倉」頁記錄的為準；入金、成交要先記錄。"], **base)
+        orders: list[PlanOrder] = []
+        for row in result["sells"] + result["buys"]:
+            for part in row["parts"]:
+                shares, close = int(part["shares"]), float(row["close"])
+                limit = float(part.get("limit") or part.get("price") or close)
+                amount = shares * close
+                fee, tax = costs.fee(amount), costs.tax(amount, "stock", row["side"])
+                at_limit = shares * (max(limit, close) if row["side"] == "BUY" else limit)
+                worst = at_limit + costs.fee(at_limit) if row["side"] == "BUY" else (
+                    at_limit - costs.fee(at_limit) - costs.tax(at_limit, "stock", "SELL"))
+                orders.append(PlanOrder(row["code"], row["side"], shares, limit, close, amount, fee, tax, close, worst,
+                                        name=str(row.get("name") or ""),
+                                        session="盤後定價" if "price" in part else "盤後零股"))
+        reasons = [(f"規則的前向帳戶今天收盤後持有 {found['holdings']} 檔；你的帳戶 {result['total']:,} 元照同樣的比例換算"
+                    "（留 1.2% 付限價與手續費），和你現在的持股差多少就是今天的委託。")]
+        if result["waiting"]:
+            reasons.append(f"{len(result['waiting'])} 檔今天收在漲停或跌停，盤後買不到或賣不掉，沒有列；明天照明天的狀況重算。")
+        if any(row.get("cut") for row in result["buys"]):
+            reasons.append("現金不夠買齊，買進的每一檔照同樣比例縮小。")
+        if result["left"]:
+            reasons.append(f"{len(result['left'])} 檔只差一點，不動（一筆最低手續費 20 元）。")
+        if result["unknown"]:
+            reasons.append(f"你持有的 {'、'.join(result['unknown'])} 今天沒有價格，沒有算進去。")
+        reasons.append("每一檔的原因與應有持股在「研究 › 照規則今天要買賣什麼」。")
+        sells, buys = len(result["sells"]), len(result["buys"])
+        if not orders:
+            return PlanDecision("idle", "今天不需操作：你的持股和規則一致", invest_day=today, reasons=reasons,
+                                data_time=f"{today:%m/%d} 13:50 盤後單", **base)
+        return PlanDecision("rebalance", f"今天照規則賣 {sells} 檔、買 {buys} 檔", invest_day=today, orders=orders,
+                            reasons=reasons, budget=float(result["buy_amount"]),
+                            data_time=f"{today:%m/%d} 13:50 盤後單", **base)
+
     def decide(self, now: datetime | None = None) -> PlanDecision:
         now = (now or datetime.now(TAIPEI)).astimezone(TAIPEI)
         today = now.date()
@@ -109,6 +177,8 @@ class PlanDecisionService:
                 "missing_data", "計畫採用的策略已不可用（可能已撤銷核准），請到計畫頁改選",
                 plan.version, plan.strategy_key, None,
             )
+        if getattr(spec, "kind", "") == "rule":
+            return self._rule_decision(plan, spec, now)
         calendar = self._calendar_store.calendar("TW")
         session = invest_session(spec, plan.salary_day, today, calendar)
         missed = self._missed_session(spec, plan.salary_day, today, calendar) if session != today else None

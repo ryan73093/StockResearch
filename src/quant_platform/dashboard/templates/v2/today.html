@@ -49,7 +49,7 @@
       <span class="muted small">（{{ rule.at }} 核准）</span></li>
   {% endfor %}
   </ul>
-  <p class="small muted" style="margin:8px 0 0">點規則名稱看每一檔買賣幾股、限價多少。一個帳戶只能照一個規則做；核准了好幾個時，照哪一個由你決定。撤銷核准在<a href="/research/t0-list?page=1">T0 判定清單</a>。</p>
+  <p class="small muted" style="margin:8px 0 0">點規則名稱看每一檔買賣幾股、限價多少。一個帳戶只能照一個規則做：到<a href="/plan">計畫</a>頁把「採用策略」選成其中一個，這一頁下面就每天照它列委託。撤銷核准在<a href="/research/t0-list?page=1">T0 判定清單</a>。</p>
 </section>
 {% endif %}
 {% if decision.kind != 'no_plan' %}
@@ -95,11 +95,11 @@
           {% for order in decision.orders %}
             <tr>
               <td data-primary>
-                <span class="symbol"><strong>{{ order.symbol }}</strong><span>{{ names.get(order.symbol ~ '.TW', names.get(order.symbol ~ '.TWO', '')) }}</span></span>
+                <span class="symbol"><strong>{{ order.symbol }}</strong><span>{{ order.name or names.get(order.symbol ~ '.TW', names.get(order.symbol ~ '.TWO', '')) }}</span></span>
                 <span class="badge {{ 'badge--buy' if order.side == 'BUY' else 'badge--sell' }}">{{ '買進' if order.side == 'BUY' else '賣出' }}</span>
               </td>
               <td class="num" data-label="股數">{{ '{:,}'.format(order.shares) }}</td>
-              <td class="num" data-label="限價">{{ '{:,.2f}'.format(order.limit_price) }}</td>
+              <td class="num" data-label="限價">{{ '{:,.2f}'.format(order.limit_price) }}{% if order.session == '盤後定價' %}<br><small class="muted">整張・盤後定價 14:00–14:30</small>{% endif %}</td>
               <td class="num" data-label="收盤">{{ '{:,.2f}'.format(order.reference_close) }}</td>
               <td class="num" data-label="預估金額">{{ '{:,.0f}'.format(order.amount) }}</td>
               <td data-label="成交後" data-wide><a class="btn btn--small" href="/holdings?symbol={{ order.symbol }}&amp;side={{ order.side }}&amp;shares={{ order.shares }}&amp;price={{ '%.2f'|format(order.expected_price or order.limit_price) }}#trade">回報成交</a></td>
@@ -110,7 +110,7 @@
       </div>
       <div class="actions-row">
         <button class="btn btn--primary" type="button" id="copy-orders"
-          data-orders="{% for order in decision.orders %}{{ order.symbol }} {{ '買' if order.side == 'BUY' else '賣' }} {{ order.shares }} 股 限價 {{ '%.2f'|format(order.limit_price) }}（盤後零股）{% if not loop.last %}&#10;{% endif %}{% endfor %}">{{ icon('copy') }}複製委託</button>
+          data-orders="{% for order in decision.orders %}{{ order.symbol }} {{ '買' if order.side == 'BUY' else '賣' }} {{ order.shares }} 股 限價 {{ '%.2f'|format(order.limit_price) }}（{{ order.session or '盤後零股' }}）{% if not loop.last %}&#10;{% endif %}{% endfor %}">{{ icon('copy') }}複製委託</button>
         <span class="muted small" id="copy-status" role="status"></span>
       </div>
       {% set most = decision.orders|selectattr('side', 'equalto', 'BUY')|sum(attribute='worst_case') %}

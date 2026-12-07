@@ -17,6 +17,7 @@ from quant_platform.application.dividends import DividendCalendar
 from quant_platform.application.investment_plan import InvestmentPlanService
 from quant_platform.application.notifications import NotificationService
 from quant_platform.application.plan_decision import PlanDecisionService
+from quant_platform.research import plan_rules
 from quant_platform.research.promotion import required_tolerance, strategy_catalog
 from quant_platform.application.database_backup import DatabaseBackupService
 from quant_platform.application.prediction_archive import (
@@ -508,7 +509,8 @@ def build_container(settings: Settings | None = None) -> Container:
     investment_plan_service = InvestmentPlanService(
         SqlAlchemyInvestmentPlanRepository(database.session_factory),
         # Built-in baselines plus candidates the user approved (S4-W06).
-        strategies=lambda: strategy_catalog(research_dir),
+        # 2026-12-07 (S10-W03): and the rules the owner approved on the T0 list (key "rule:…")
+        strategies=lambda: {**strategy_catalog(research_dir), **plan_rules.catalog(research_dir)},
         required_tolerance=lambda: required_tolerance(research_dir),
     )
     def plan_broker() -> str:
@@ -621,6 +623,7 @@ def build_container(settings: Settings | None = None) -> Container:
         actual_account_service=actual_account_service,
         plan_decision_service=PlanDecisionService(
             investment_plan_service, actual_account_service, prices, market_calendar,
+            research_dir=research_dir,
         ),
         prices=prices,
         notification_service=NotificationService(resolved, automation_repository),

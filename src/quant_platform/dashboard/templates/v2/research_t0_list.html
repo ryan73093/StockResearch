@@ -12,7 +12,7 @@
 </ul>
 {# 2026-12-06 (S10-W02): the owner's approvals (research/approvals.py) — what is approved, and whether it is still T0 #}
 <div class="dash-how" style="margin:0 0 10px">
-  <p class="small" style="margin:0 0 6px"><b>你核准的規則：{{ approved|length }} 個</b>{% if approved %}，其中今天還是 T0（可以上線）的 {{ approved|selectattr('live')|list|length }} 個{% endif %}。「可以上線」＝是 T0、而且你核准過。核准只是記下你的決定：不會下單，「今日」頁也還沒接上；「你的單」頁會把核准的規則排在最前面。</p>
+  <p class="small" style="margin:0 0 6px"><b>你核准的規則：{{ approved|length }} 個</b>{% if approved %}，其中今天還是 T0（可以上線）的 {{ approved|selectattr('live')|list|length }} 個{% endif %}。「可以上線」＝是 T0、而且你核准過。核准只是記下你的決定：不會下單。核准後到<a href="/plan">計畫</a>頁把「採用策略」選成它，「今日」頁才會每天照它列委託；「你的單」頁會把核准的規則排在最前面。</p>
   {% for item in approved %}
   <form method="post" action="/research/t0-list/{{ item.rule_hash }}/revoke" class="small" style="margin:0 0 6px">
     <a href="/research/forward/{{ item.rule_hash }}" title="{{ item.name }}">{{ rule_no(item.rule_hash) }} {{ item.name|short }}</a>

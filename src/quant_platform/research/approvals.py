@@ -11,7 +11,8 @@ reading can see what the owner approved on. Nothing is rewritten; the state is t
 An approval is refused for a rule that is not T0 on the list right now. A rule approved earlier that is no longer T0
 stays approved — taking it back is the owner's decision, not the programme's — and is shown as such (``standing``).
 
-Nothing here places an order (real order placement is permanently closed, D-001) or changes Today's advice (S10-W03).
+Nothing here places an order (real order placement is permanently closed, D-001). Today's advice follows an
+approved rule only once the owner's plan names it (research/plan_rules.py, 2026-12-07).
 """
 
 from __future__ import annotations
