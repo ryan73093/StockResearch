@@ -567,7 +567,11 @@ def ready_views(research_dir: Path) -> dict[str, object]:
     from quant_platform.research.status import overview as research_status
 
     return {"chained": lambda: StockForwardTracker(research_dir).chained(datetime.now(TAIPEI).date()),
-            "pool:seed": lambda: pool_view(research_dir, basis="seed"), "dashboard": lambda: dashboard_data(research_dir),
+            "pool:seed": lambda: pool_view(research_dir, basis="seed"),
+            # 2026-12-07 (the 16:00 check, 3 minutes after a deploy: the pool on the other basis 4.6 s — it was
+            # computed in that first click): kept ready too, from the seed view just kept
+            "pool:dca": lambda: pool_for(research_dir, "dca"),
+            "dashboard": lambda: dashboard_data(research_dir),
             "distribution": lambda: _distribution_view(research_dir),
             "settings": lambda: _settings_view(research_dir),       # after the pool view: its specs are still read
             "downside": lambda: downside_table(research_dir), "forward": lambda: StockForwardTracker(research_dir).summary(),

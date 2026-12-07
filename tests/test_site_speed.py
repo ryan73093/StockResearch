@@ -275,3 +275,12 @@ def test_a_view_made_inside_the_page_is_written_to_the_web_log(tmp_path, caplog,
     with caplog.at_level(logging.WARNING, logger=v2.logger.name):
         assert v2.ready("another-view-nobody-wrote", tmp_path / "research", lambda: 8) == 8
     assert not caplog.records
+
+
+def test_the_pool_on_the_other_basis_is_kept_ready_too(tmp_path):
+    """2026-12-07: the 16:00 check three minutes after a deploy found the pool page on the other basis at 4.6 s — only
+    the seed view was computed by the warm-up; the other one is on the list, right after the seed view it is made from."""
+    from quant_platform.dashboard import v2
+
+    names = list(v2.ready_views(tmp_path))
+    assert names.index("pool:dca") == names.index("pool:seed") + 1
