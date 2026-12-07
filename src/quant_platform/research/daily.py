@@ -594,7 +594,7 @@ class DailyRule(BaseModel):
     # session) — "half": half also above the line while it overheats; "quarter": below the line, a quarter while it does
     vol_scale: Literal["none", "v1", "taiex_half", "taiex_staged", "risk_half", "taiex_vol", "taiex_trend",
                        "own_drawdown", "own_trend", "own_excess", "us_hot_half", "us_hot_quarter",
-                       "smc_half"] = "none"         # "smc_half" (2026-11-27): half while TAIEX's structure is bearish
+                       "smc_half", "taiex_half5", "taiex_half10"] = "none"         # "smc_half" (2026-11-27): half while TAIEX's structure is bearish
     # 2026-10-09 (使用者：只在大型股裡挑，但不要照 0050 的比例買台積電): only the ``large_caps`` largest listed
     # stocks by market value (the previous close times shares issued, chips.py ``market_cap``) can be picked;
     # the picks still get equal amounts, so no stock is held at its market-value share. 0 = no limit, left
@@ -2333,7 +2333,7 @@ def simulate_daily(data: LegacyData, rule: DailyRule | None, costs: CostModel, s
                         excess = units[symbol] * price(symbol, day) - targets.get(symbol, 0.0)
                         if units[symbol] > 0 and excess >= minimum:
                             sell_all(symbol, day, excess,
-                                     why=f"這個策略的減碼條件成立（{'大盤跌破 200 日均線' if getattr(rule, 'vol_scale', '') in ('taiex_half', 'taiex_staged') else '加權指數的日線結構轉空' if getattr(rule, 'vol_scale', '') == 'smc_half' else '波動或風險升高'}），個股部位降到 {level:.0%}")
+                                     why=f"這個策略的減碼條件成立（{'大盤跌破 200 日均線' if getattr(rule, 'vol_scale', '') in ('taiex_half', 'taiex_staged', 'taiex_half5', 'taiex_half10') else '加權指數的日線結構轉空' if getattr(rule, 'vol_scale', '') == 'smc_half' else '波動或風險升高'}），個股部位降到 {level:.0%}")
                 if rule.trim_above and today is not None and not park and not again:
                     for symbol in picks:                 # 2026-10-18: a winner grown past trim_above × its target
                         target, held_value = targets.get(symbol, 0.0), units[symbol] * price(symbol, day)
@@ -2524,7 +2524,9 @@ RISK_TOP = 0.2                       # half while it is in this top share of the
 
 
 MARKET_SCALES = ("taiex_half", "taiex_staged", "taiex_vol", "taiex_trend", "risk_half", "us_hot_half", "us_hot_quarter",
-                 "smc_half")
+                 "smc_half", "taiex_half5", "taiex_half10")
+# 2026-12-07 (空頭防護第十七版): half only once TAIEX has closed below its average this many sessions in a row
+MARKET_WAIT = {"taiex_half5": 5, "taiex_half10": 10}
 US_HOT_SCALES = ("us_hot_half", "us_hot_quarter")
 
 
@@ -2555,6 +2557,18 @@ def _market_exposure(fp: FactorPanel, rule: DailyRule) -> dict[date, float]:
     if rule.vol_scale == "smc_half":              # 2026-11-27 (SMC 第五版): half while TAIEX's structure is bearish
         output = {day: 1.0 if fp.risk_on(position, "taiex_smc") else MARKET_HALF
                   for position, day in enumerate(fp.sessions)}
+        if lag_of(rule):
+            later = dict(zip(fp.sessions, fp.sessions[1:]))
+            output = {later[day]: value for day, value in output.items() if day in later}
+        return output
+    if rule.vol_scale in MARKET_WAIT:             # 2026-12-07 (空頭防護第十七版; build/measure_false_breaks.py: the
+        # 24 stays of 20 sessions or less since 2015-06 cost the half guard 26.5 points, the 5 longer ones saved 4.1):
+        # half from the close that makes it MARKET_WAIT sessions in a row below the average, whole again at the
+        # first close back at or above it
+        wait, below, output = MARKET_WAIT[rule.vol_scale], 0, {}
+        for position, day in enumerate(fp.sessions):
+            below = 0 if fp.risk_on(position) else below + 1
+            output[day] = MARKET_HALF if below >= wait else 1.0
         if lag_of(rule):
             later = dict(zip(fp.sessions, fp.sessions[1:]))
             output = {later[day]: value for day, value in output.items() if day in later}
@@ -6474,6 +6488,9 @@ BEAR_GUARDS = {
     # 2026-11-27 (SMC 第五版): the index's own SMC structure as the switch
     "taiex_smc": ("加權指數日線結構轉空就不持股（SMC）", {"market_filter": "taiex_smc"}),
     "smc_half": ("加權指數日線結構轉空就減碼一半（SMC）", {"vol_scale": "smc_half"}),
+    # 2026-12-07 (空頭防護第十七版): the half guard that waits for the stay below the average to last
+    "taiex_half5": ("加權指數連續 5 天收在 200 日均線下才減碼一半", {"vol_scale": "taiex_half5"}),
+    "taiex_half10": ("加權指數連續 10 天收在 200 日均線下才減碼一半", {"vol_scale": "taiex_half10"}),
 }
 
 
@@ -6732,6 +6749,43 @@ def us_hot_twins_sample() -> list:
         if spec.get("kind") != "blend" and spec.get("vol_scale") == "taiex_half":
             items.append((record.trial_id, record.spec_hash, spec))
     return us_hot_sample(items, set())
+
+
+def wait_twin(spec: dict, trial: int, guard: str):
+    """The rule ``spec`` (one with the half guard) with the waiting guard ``guard`` instead, nothing else changed."""
+    from quant_platform.research.holding import style_of
+
+    word, fields = BEAR_GUARDS[guard]
+    tail = f"・{word}（#{trial}）｜持有：{style_of(spec) or '固定持有 20 天'}"
+    stem = str(spec.get("name") or "").split("｜")[0].split("・加權指數跌破 200 日均線就減碼一半")[0]
+    name = stem[:max(4, 80 - len(tail) - 1)] + ("…" if len(stem) > 80 - len(tail) - 1 else "") + tail
+    return DailyRule.model_validate({**spec, **fields, "name": name})
+
+
+def wait_twins_sample() -> list:
+    """2026-12-07 (docs/research/results.md「空頭防護第十七版」, written before the run): US_HOT_SAMPLE of the latest
+    passing single rules with the half guard whose result runs to RECENT_END, drawn as bear15's were (the SHA-256 of
+    the rule hash: no result read), each with the guard waiting 5 and 10 sessions, against its own original."""
+    import hashlib
+    import json as _json
+
+    from quant_platform.research.registry import TrialRegistry, newest
+
+    research = Path("instance") / "research"
+    latest = newest(TrialRegistry(research / "trials.jsonl").records(),
+                    lambda record: record.kind == "candidate" and record.period == "recent")
+    items = []
+    for record in latest.values():
+        if tier(record.metrics or {})[0] not in PASSING_TIERS or (record.metrics or {}).get("end") != RECENT_END.isoformat():
+            continue
+        try:
+            spec = _json.loads((research / "reports" / record.report_file).read_text(encoding="utf-8"))["spec"]
+        except (OSError, ValueError, KeyError):
+            continue
+        if spec.get("kind") != "blend" and spec.get("vol_scale") == "taiex_half":
+            items.append((record.trial_id, record.spec_hash, spec))
+    drawn = sorted(items, key=lambda item: hashlib.sha256(item[1].encode()).hexdigest())[:US_HOT_SAMPLE]
+    return [wait_twin(spec, trial, guard) for trial, _hash, spec in drawn for guard in MARKET_WAIT]
 
 
 def us_hot_twins_rest() -> list:
@@ -7363,6 +7417,7 @@ BATCHES["smc"] = smc_batch                     # 2026-11-22
 BATCHES["rollvote"] = rolling_vote_batch       # 2026-11-28
 BATCHES["rollvote2"] = rolling_vote_guard_batch
 BATCHES["bear15"] = us_hot_twins_sample           # 2026-11-28
+BATCHES["bear17"] = wait_twins_sample             # 2026-12-07
 BATCHES["smc2"] = smc2_batch                   # 2026-11-25
 BATCHES["smcveto"] = smc_veto_batch
 BATCHES["smcveto2"] = smc_veto_deep_batch

@@ -2,6 +2,13 @@
 
 每輪交付一筆，最新在最上方。記錄目標、做法、測試結果、證據、commit 與回復方式。v3.9 以前的研究平台版本紀錄見 [`docs/archive/module-status-v2.7-v3.9.md`](docs/archive/module-status-v2.7-v3.9.md)。
 
+## 2026-12-07 08:50 — 開始跑：空頭防護第十七版（`bear17`，跌破均線滿 5 天、10 天才減碼一半，300 個規則各兩版）
+
+- 引擎多兩種減碼方式 `taiex_half5`、`taiex_half10`（`daily.MARKET_WAIT`；新選項，既有規則的雜湊與結果不變）；選手池與分類的說明文字也加了（D-059）。
+- 新批次 `bear17`（`daily.wait_twins_sample`）與同名流程；判定寫在 `docs/research/results.md`「空頭防護第十七版」，跑之前 commit。
+- 測試：`tests/test_research_bear_wait.py` 2 個。
+- 回復：`stop-research.ps1 -Name bear17 -Reason …`；`git revert` 這個 commit（跑出來的結果留在登記簿）。
+
 ## 2026-12-07 08:35 — 假跌破成本量完：短暫跌破一共賠 26.5 點，長空頭只省 4.1 點
 
 - 60 對規則（原版對「跌破 200 日均線減碼一半」），2015-06～2026-10 加權指數 29 次跌破：1～5 天的 18 次共少 17.7 點、6～20 天的 6 次共少 8.9 點、21 天以上的 5 次共多 4.1 點（2022 多 2.4、2025 春多 6.5、2020-03 少 4.0）。
