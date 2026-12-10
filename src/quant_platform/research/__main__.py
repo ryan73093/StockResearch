@@ -2027,6 +2027,7 @@ def main() -> int:
         data, fp = daily_research.load(Path(args.base))
         factors = [*daily_research.FACTOR_LABELS, *daily_research.MODEL_FACTORS, *daily_research.CONSENSUS_FACTORS,
                    *daily_research.EARNINGS_FACTORS, *daily_research.BETA_FACTORS, *daily_research.BEHAVIOR_FACTORS,
+                   *daily_research.FLOW_FACTORS,
                    *daily_research.BALANCE_FACTORS, *daily_research.CASH_FACTORS, *daily_research.REVERSED_FACTORS,
                    *daily_research.US_FACTORS, *daily_research.US_FEATURES, *daily_research.SMC_FACTORS,
                    *daily_research.SMC_V2]

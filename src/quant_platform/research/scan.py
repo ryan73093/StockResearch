@@ -59,6 +59,8 @@ LEFT_OUT = ("ml_deep2_again", "ml_deep2_seeds",        # 2026-11-28: dl-2.1.0 re
             "ml_gbm_q_nolong", "ml_gbm_q_noshort", "ml_gbm_q_nobranch",          # 2026-11-19: measurements, not signals
             # 2026-11-20: the five literature factors wait for their strength analysis (as the paid tables did)
             "cgo_250", "beta_resid_mom_12", "illiquidity_60", "pair_gap_20", "low_iskew_250", "short_cover_ahead",
+            # 2026-12-11: the five found on the web wait for their strength analysis
+            "signed_volume_120", "hot_momentum_20", "trust_streak_10", "foreign_streak_10", "disposition_late",
             "revenue_yoy", "revenue_yoy_3m", "revenue_accel", "market_cap", "dl_risk", "dl_risk2", "low_insider_sell_60",
             "buyback_60", "pledge_heavy", "low_pledge",     # 2026-10-20: the pledges wait for their event study
             # 2026-10-21: the holder brackets and the paid FinMind tables waited for their strength analysis; 10-22 the
@@ -104,6 +106,8 @@ SHORT = {
     "high_vol_60": "波動大", "momentum_1m": "近月強勢", "momentum_1w": "近週強勢", "industry_leader_5": "比同業強",
     "high_max_20": "飆股", "high_ivol_60": "特質波動大", "high_day_trade_20": "當沖多",
     "us_sox_beta": "費半連動高",
+    "signed_volume_120": "量帶方向", "hot_momentum_20": "高週轉強勢", "trust_streak_10": "投信連買",
+    "foreign_streak_10": "外資連買", "disposition_late": "處置後半段",
     "smc_break_up_20": "SMC 結構突破", "smc_choch_up_20": "SMC 空翻多", "smc_ob_retest_10": "SMC 回測訂單塊",
     "smc_fvg_retest_10": "SMC 回測缺口", "smc_sweep_low_10": "SMC 掃低回收", "smc_discount": "SMC 折價區",
     "smc_setup_10": "SMC 完整進場",

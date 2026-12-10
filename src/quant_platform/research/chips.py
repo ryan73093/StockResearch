@@ -505,6 +505,32 @@ class ChipStore:
         counts = frame.shift(1, fill_value=0.0).rolling(window, min_periods=1).sum()   # dated before the session
         return np.ascontiguousarray((-counts).to_numpy(dtype=np.float32).T)
 
+    def disposition_late(self) -> np.ndarray:
+        """symbols × sessions (2026-12-11): the disposition's order (1 the first, 2 a repeated one) on the sessions
+        from the middle of an announced disposition to the one before its last, 0 otherwise; NaN before the table's
+        first announcement. A disposition counts from the session after its announcement."""
+        table = pq.read_table(self._folder / "AlertDisposition.parquet",
+                              columns=["date", "code", "start", "end", "order"]).to_pandas()
+        if self.until is not None:
+            table = table[pd.to_datetime(table["date"]) < pd.Timestamp(self.until)]
+        sessions = pd.to_datetime(pd.Index(self.sessions))
+        values = np.zeros((len(self._codes), len(sessions)), dtype=np.float32)
+        if not len(table):
+            return np.full_like(values, np.nan)
+        row = {code: index for index, code in enumerate(self._codes)}
+        for announced, code, start, end, order in table.itertuples(index=False):
+            at = row.get(code)
+            if at is None:
+                continue
+            first = sessions.searchsorted(pd.Timestamp(start))
+            last = sessions.searchsorted(pd.Timestamp(end), side="right") - 1      # the disposition's last session
+            known = sessions.searchsorted(pd.Timestamp(announced), side="right")   # the session after the notice
+            middle = first + (last - first + 1) // 2
+            if last > max(middle, known):
+                values[at, max(middle, known):last] = np.maximum(values[at, max(middle, known):last], float(order))
+        values[:, sessions <= pd.to_datetime(table["date"]).min()] = np.nan
+        return values
+
     def corporate_available(self) -> bool:
         return (self._folder / f"{CORPORATE}.parquet").is_file()
 

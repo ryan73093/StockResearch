@@ -408,9 +408,31 @@ REVERSED_FACTORS = {
     "high_ivol_60": "特質波動大（60 日扣大盤後的波動高）",
     "high_day_trade_20": "當沖比例高（20 日）",
 }
+# 2026-12-11 (使用者：再繼續尋找其他方向…國外論壇有沒有人在做; docs/research/results.md「上網找的新方向第一批」, written
+# before the run): five readings found in the literature and practitioners' write-ups that none of the platform's
+# measured. Rule factors outside FACTOR_LABELS: no model, robot or earlier search list changes.
+FLOW_FACTORS = {
+    "signed_volume_120": "帶方向的成交量（Yang-Chu-Ko-Lee 2018 持續過度反應：120 日內上漲日成交值減下跌日成交值，除以總成交值）",
+    "hot_momentum_20": "週轉高的近月強勢（Medhat-Schmeling 2022：近 20 日報酬 ×（20 日週轉率在全市場的名次，最高 +1、最低 −1））",
+    "trust_streak_10": "投信連續買超天數（到前一個交易日為止連續幾天買超，最多算 10 天）",
+    "foreign_streak_10": "外資連續買超天數（到前一個交易日為止連續幾天買超，最多算 10 天）",
+    "disposition_late": "處置後半段（已公告的處置期間過了一半、還沒到最後一天：第幾次處置，其餘是 0）",
+}
+STREAK_CAP = 10
 SHORT_COVER_FROM, SHORT_COVER_TO = 28, 7       # calendar days before the ex-date: the window before the last covering day
 CGO_WARMUP = 250             # sessions of a stock's own history before its reference price counts
 PAIR_WINDOW, PAIR_LEAST, PAIR_GAP = 250, 200, 20
+
+
+def buying_streak(net: np.ndarray, cap: int = STREAK_CAP) -> np.ndarray:
+    """sessions × symbols: how many sessions in a row, ending at each row, the net buying was above zero (at most
+    `cap`); NaN where the net buying is not known."""
+    bought = np.where(np.isfinite(net), net > 0, False)
+    streak = np.zeros(net.shape)
+    for position in range(net.shape[0]):
+        before = streak[position - 1] if position else 0.0
+        streak[position] = np.where(bought[position], np.minimum(before + 1, cap), 0.0)
+    return np.where(np.isfinite(net), streak, np.nan)
 
 
 def reference_prices(prices: np.ndarray, share: np.ndarray, warmup: int = CGO_WARMUP) -> np.ndarray:
@@ -473,6 +495,7 @@ RULE_FACTORS.update(BEHAVIOR_FACTORS)          # 2026-11-20: rule factors too
 ROLLING_VOTE_FACTORS = {"rolling_consensus": "滾動共識票數（每月底照到當時為止累計最好重選 20 個規則，實際持有這檔股票的有幾個）"}
 RULE_FACTORS.update(ROLLING_VOTE_FACTORS)
 RULE_FACTORS.update(REVERSED_FACTORS)          # 2026-11-21
+RULE_FACTORS.update(FLOW_FACTORS)              # 2026-12-11
 from quant_platform.research.us_factors import US_FACTORS, US_FEATURES  # noqa: E402 - 2026-11-21: read from the US side
 
 RULE_FACTORS.update(US_FACTORS)
@@ -1058,6 +1081,8 @@ class FactorPanel:
             return self._trend_quality(factor)
         if factor in RAW_V2:
             return self._raw_v2(factor)
+        if factor in FLOW_FACTORS:              # 2026-12-11
+            return self._flow_factor(factor)
         if factor in BEHAVIOR_FACTORS:          # 2026-11-20: the five from the literature
             return self._behavior(factor)
         if factor in BETA_FACTORS:              # 2026-11-19: low beta ranks high
@@ -1198,6 +1223,27 @@ class FactorPanel:
         total = residual.rolling(QUALITY_WINDOW, min_periods=QUALITY_WINDOW // 2).sum()
         spread = residual.rolling(QUALITY_WINDOW, min_periods=QUALITY_WINDOW // 2).std()
         return (total / spread.where(spread > 0)).shift(QUALITY_SKIP).to_numpy()
+
+    def _flow_factor(self, factor: str) -> np.ndarray:
+        """sessions × symbols; FLOW_FACTORS, each from data up to the session (the institutions' to the one before)."""
+        p = self._prices
+        if factor in ("signed_volume_120", "hot_momentum_20"):
+            traded = pd.DataFrame(self.panel.turnover.T, index=p.index, columns=p.columns)
+            if factor == "signed_volume_120":
+                signed = np.sign(p.pct_change(fill_method=None)) * traded
+                total = traded.rolling(120, min_periods=80).sum()
+                return (signed.rolling(120, min_periods=80).sum() / total.where(total > 0)).to_numpy()
+            with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+                value = np.exp(self.matrix("market_cap").T)              # shares × the previous close, NT$
+            rate = (traded / value).rolling(20, min_periods=15).mean()
+            place = rate.rank(axis=1, pct=True) * 2 - 1                  # the most traded +1, the least -1
+            return ((p / p.shift(20) - 1) * place).to_numpy()
+        if self.chips is None or not self.chips.available():
+            return np.full((len(self.sessions), len(self.symbols)), np.nan)
+        if factor == "disposition_late":
+            return self.chips.disposition_late().T.astype(np.float64)
+        field = "trust_net" if factor == "trust_streak_10" else "foreign_net"
+        return buying_streak(self.chips._flow(field, 1).to_numpy(dtype=float))
 
     def _short_cover_ahead(self) -> np.ndarray:
         """sessions × symbols: from the session after a cash dividend is announced, while its ex-date is SHORT_COVER_TO
