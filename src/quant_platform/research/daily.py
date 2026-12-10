@@ -607,7 +607,7 @@ class DailyRule(BaseModel):
     # (retail_down_4w lowest), "h2" = of the fifth whose holders grew the most (holders_down_4w lowest)
     # 2026-11-20 (docs/research/results.md「不買現金獲利最差的五分之一」): "c1"
     exclude: Literal["none", "v1", "h1", "h2", "m1", "hm", "t1", "e1", "he", "s1", "l1", "x1", "b1", "c1",
-                     "k1", "k2", "k2x", "q1", "q1b"] = "none"
+                     "k1", "k2", "k2x", "q1", "q1b", "q2"] = "none"
     # 2026-10-12 (全面研究「之後再試」第 1 項): "cost1" = a holding that leaves the keep zone is replaced only when
     # the replacement's expected next-20-session excess beats the holding's by more than a round trip (about
     # 0.99%: fee both ways, the sell tax, slippage both ways). The expectation is the rule's own score
@@ -1809,6 +1809,8 @@ def _rankings(fp: FactorPanel, rule: DailyRule, start: date, end: date, fixed: d
         elif getattr(rule, "exclude", "none") in HOT_VETOES:        # 2026-12-07: the most-traded, no new buys
             if rule.exclude == "q1" or not fp.risk_on(position):     # "q1b": only below the 200-session average
                 vetoed = vetoed | fp.hot_vetoed(position)
+        elif getattr(rule, "exclude", "none") == HOT_ONLY:          # 2026-12-10: new buys only among the most-traded
+            vetoed = vetoed | (set(fp.symbols) - fp.hot_vetoed(position))
         if exit_agent is not None and hasattr(exit_agent, "refuses"):
             vetoed = vetoed | exit_agent.refuses(position)  # tech1: the robot buys only what it wants
         if risk_veto == "meta1":              # 2026-10-20: the meta-label model expects it to lose to 0050
@@ -3293,7 +3295,7 @@ def rule_inputs(rule) -> list[str]:
     for veto in VETO_FACTORS.get(getattr(rule, "exclude", "none"), ()):
         if veto not in names:
             names.append(veto)
-    if getattr(rule, "exclude", "none") in HOT_VETOES and "liquidity" not in names:      # 2026-12-07
+    if getattr(rule, "exclude", "none") in (*HOT_VETOES, HOT_ONLY) and "liquidity" not in names:      # 2026-12-07
         names.append("liquidity")
     signal = SIGNAL_VETOES.get(getattr(rule, "exclude", "none"))     # 2026-11-25
     if signal and signal not in names:
@@ -4780,7 +4782,8 @@ VETO_WORDS = {"h1": "不買散戶大增的五分之一", "h2": "不買股東大�
               "c1": "不買現金獲利最差的五分之一",
               "k1": "不買 10 天內掃低回收的（SMC）", "k2": "不買日線結構是空方的（SMC）",
               "k2x": "日線結構空方不買、持股轉空就賣（SMC）",
-              "q1": "不買成交值前 150 大", "q1b": "大盤跌破 200 日均線時不買成交值前 150 大"}
+              "q1": "不買成交值前 150 大", "q1b": "大盤跌破 200 日均線時不買成交值前 150 大",
+              "q2": "只買成交值前 150 大"}
 # 2026-10-22 (research_method §7「否決第三版」, written before the run; the lists frozen at 14:4x from the passing single
 # rules ranking the top 20 without a veto, by end value): the holders' veto on the 120 richest, both vetoes together on
 # the 20 richest and on the three top-10 rules the margin veto moved onto the frontier
@@ -6912,6 +6915,7 @@ def no_deep_sample() -> list:
 
 HOT_VETO_COUNT = 150          # exclude "q1" / "q1b": this many of the most-traded listed common stocks
 HOT_VETOES = ("q1", "q1b")    # "q1b": only on the sessions TAIEX closes below its 200-session average
+HOT_ONLY = "q2"               # 2026-12-10: the opposite — a new buy only among those stocks; a holding keeps its rules
 # 2026-12-07 17:38: the batch was stopped for memory after 97 pairs. A restart has to run the same 300: the draw
 # reads the register as it was when the batch first drew (16:09), so what was registered since — its own twins,
 # nodeep's — does not move it (build/check_hotveto_draw.py: the 97 pairs done are its first 97, in order)
@@ -6963,6 +6967,35 @@ def hot_veto_sample() -> list:
         items.append((record.spec_hash, [hot_veto_twin(spec, record.trial_id, veto) for veto in HOT_VETOES]))
     drawn = sorted(items, key=lambda item: hashlib.sha256(item[0].encode()).hexdigest())[:US_HOT_SAMPLE]
     return [twin for _hash, twins in drawn for twin in twins]
+
+
+def hot_only_sample() -> list:
+    """2026-12-10 (docs/research/results.md「新買的只從成交值前 150 大裡挑」, written before the run): the same draw
+    as hot_veto_sample (the register as it was at HOT_VETO_DRAWN, so the same 300 originals), each with the veto
+    HOT_ONLY, against its own original."""
+    import hashlib
+    import json as _json
+
+    from quant_platform.research.registry import TrialRegistry, newest
+
+    research = Path("instance") / "research"
+    records = [record for record in TrialRegistry(research / "trials.jsonl").records() if record.created_at < HOT_VETO_DRAWN]
+    latest = newest(records, lambda record: record.kind == "candidate" and record.period == "recent")
+    items = []
+    for record in latest.values():
+        if tier(record.metrics or {})[0] not in PASSING_TIERS or (record.metrics or {}).get("end") != RECENT_END.isoformat():
+            continue
+        try:
+            spec = _json.loads((research / "reports" / record.report_file).read_text(encoding="utf-8"))["spec"]
+        except (OSError, ValueError, KeyError):
+            continue
+        if spec.get("kind") == "blend" or spec.get("exclude", "none") != "none":
+            continue
+        if spec.get("vol_scale") in (*MARKET_WAIT, "us_hot_half5"):
+            continue
+        items.append((record.spec_hash, hot_veto_twin(spec, record.trial_id, HOT_ONLY)))
+    drawn = sorted(items, key=lambda item: hashlib.sha256(item[0].encode()).hexdigest())[:US_HOT_SAMPLE]
+    return [twin for _hash, twin in drawn]
 
 
 LARGE_CAP_COUNT = 150         # large_cap_twin: the picks come from this many of the largest listed stocks
@@ -7643,6 +7676,7 @@ BATCHES["bear18"] = us_hot_wait_sample
 BATCHES["nodeep"] = no_deep_sample
 BATCHES["hotveto"] = hot_veto_sample
 BATCHES["largecap150"] = large_cap_sample
+BATCHES["hotonly"] = hot_only_sample
 BATCHES["smc2"] = smc2_batch                   # 2026-11-25
 BATCHES["smcveto"] = smc_veto_batch
 BATCHES["smcveto2"] = smc_veto_deep_batch

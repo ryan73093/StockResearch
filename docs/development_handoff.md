@@ -28,6 +28,6 @@ P1 上線的路：只能看的「今天我的帳戶要買賣什麼」（`/resear
 2. 要等資料累積才判的檢查顯示判定日（`research/invariants.py`，D-046）。
 3. 量大搜尋加前向重播的記憶體尖峰；帳戶摘要在前向紀錄變動後仍整份讀 561 MB（4 GB）。
 4. `focus2`（抱 120 天）跑完照事先寫的判定寫結果。
-5. 繼續研究：深度學習的準度 12 月底再量一次（`build/measure_deep_months.py`）、上櫃資料當訓練與輔助特徵（D-011、D-045）。
+5. 繼續研究：深度學習的準度 12 月底再量一次（`build/measure_deep_months.py`）、`hotonly`（判定已寫，12/10 夜裡跑，`build/judge_hotonly.py` 判）、上櫃資料當訓練與輔助特徵（D-011、D-045）。
 6. AI 代理人實驗室由另一個對話負責（D-050）。
 7. 舊文件還沒整理的：路線圖已完成的階段移到 archive、`docs/system_architecture.md` 的 10/07 舊圖重畫。
