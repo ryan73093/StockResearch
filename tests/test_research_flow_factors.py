@@ -87,3 +87,34 @@ def test_the_rules_of_the_two_that_passed_are_fifteen_in_three_frames():
     root = Path(__file__).resolve().parents[1] / "scripts"
     for name in ("research-pipeline.ps1", "start-research.ps1"):
         assert '"flowrules"' in (root / name).read_text(encoding="utf-8-sig")
+
+
+def test_an_event_rule_ranks_only_the_stocks_with_an_event_and_leaves_the_rest_of_the_money_in_cash(monkeypatch):
+    """2026-12-11: `event` — no event, not ranked; a pick gets one place of `top`, never the whole account."""
+    from quant_platform.research.costs import CostModel
+    from quant_platform.research.daily import DailyRule, simulate_daily
+    from quant_platform.research.stock_rules import SeedPlan
+
+    days = weekdays(date(2024, 1, 1), date(2024, 3, 29))
+    closes = {symbol: {day: 10.0 for day in days} for symbol in ("A.TW", "B.TW", "C.TW", "0050.TW")}
+    data = LegacyData(sessions=days, closes=closes, factors={}, predictions={},
+                      traded_value={symbol: {day: 5e9 for day in days} for symbol in closes})
+    fp = FactorPanel(Panel(data))
+    flags = np.zeros((len(fp.symbols), len(days)))
+    flags[fp.row["B.TW"], -1] = 2.0                                     # one stock in a disposition on the last day
+    monkeypatch.setattr(fp, "smoothed", lambda name, smooth: flags)
+    spec = {"name": "x", "factors": {"disposition_late": 1.0}, "top": 5, "keep": 1, "min_hold": 0, "min_history": 20}
+    event, plain = DailyRule(**spec, event=True), DailyRule(**spec)
+    last = len(days) - 1
+    assert fp.ranked(event, last) == ["B.TW"] and fp.ranked(event, last - 1) == []
+    assert set(fp.ranked(plain, last)) >= {"A.TW", "B.TW", "C.TW"}      # a plain rule fills its places with zeros
+    assert "event" not in plain.canonical() and event.canonical()["event"] is True and plain.rule_hash != event.rule_hash
+    free = CostModel(fee_rate=0.0, minimum_fee=0, slippage_bps=0.0)
+    ranks = {days[0]: ["B.TW"], days[5]: []}
+    ledger = []
+    simulate_daily(data, event, free, days[0], days[9], ranks, SeedPlan(100_000, 0), ledger=ledger)
+    assert [(entry["day"], entry["side"], entry["shares"]) for entry in ledger] == [(days[0], "BUY", 2000), (days[5], "SELL", 2000)]
+    ledger = []
+    simulate_daily(data, plain, free, days[0], days[9], {days[0]: ["B.TW"]}, SeedPlan(100_000, 0), ledger=ledger)
+    assert ledger[0]["shares"] == 10_000                                 # the plain rule: everything in its one pick
+    assert len(daily.BATCHES["disposition"]()) == 12 and all(rule.event for rule in daily.BATCHES["disposition"]())

@@ -660,6 +660,11 @@ class DailyRule(BaseModel):
     # hold, the industry cap and the weighting do not apply — only the exchange's rules, the costs and the turnover cap.
     # Left out of the hash when False.
     free: bool = False
+    # 2026-12-11 (docs/research/results.md「處置股後半段：有事件才持有」, written before the run): an event rule — only
+    # a stock whose first factor is above zero that day can be picked or kept (a "top N" would fill the places with
+    # stocks that have no event), each pick gets at most 1 / top of the stock part and the rest waits in cash. Left out
+    # of the hash when False; no other rule's result moves, the engine's version is unchanged.
+    event: bool = False
     # 2026-10-16 (engine 1.5.0; the audit: choices that had been fixed in the engine, now the rule's own) —
     # reinvest "decision": on every decision day the idle cash (sales, dividends) tops up the picks below their target,
     # the largest gap first; "contribution": only on contribution days (the engine before 1.5.0). Left out of the hash
@@ -750,6 +755,8 @@ class DailyRule(BaseModel):
             data.pop("execution", None)
         if not data.get("free"):
             data.pop("free", None)
+        if not data.get("event"):
+            data.pop("event", None)
         if data.get("reinvest") == "decision":
             data.pop("reinvest", None)
         if data.get("cooldown") == STOP_COOLDOWN:
@@ -1617,6 +1624,8 @@ class FactorPanel:
         columns = {name: self.smoothed(name, getattr(rule, "smooth", 0))[:, position] for name in rule.factors}
         for values in columns.values():
             mask &= np.isfinite(values)
+        if getattr(rule, "event", False):                     # 2026-12-11: no event, not ranked
+            mask &= np.nan_to_num(next(iter(columns.values()))) > 0
         if not mask.any():
             return []
         if len(columns) == 1:
@@ -2393,7 +2402,8 @@ def simulate_daily(data: LegacyData, rule: DailyRule | None, costs: CostModel, s
                 if rule.core > 0 or park:
                     targets[BENCHMARK] = total * (1.0 if park else rule.core)
                 for symbol in picks:
-                    share = shares_of.get(symbol, 1 / len(picks)) if shares_of else 1 / len(picks)
+                    even = 1 / max(len(picks), rule.top) if getattr(rule, "event", False) else 1 / len(picks)
+                    share = shares_of.get(symbol, even) if shares_of else even
                     targets[symbol] = targets.get(symbol, 0.0) + total * (1 - rule.core) * level * share
                 if moved and level < applied:            # volatility up: trim every holding to its target
                     for symbol in picks:
@@ -5845,6 +5855,17 @@ def flow_batch() -> list[DailyRule]:
             for told, factors in sets for word, change in MODEL_R_FRAMES]
 
 
+def disposition_batch() -> list[DailyRule]:
+    """2026-12-11 (docs/research/results.md「處置股後半段：有事件才持有」, written before the run): hold a stock from
+    the middle of its disposition to its last session, nothing otherwise — 5 or 10 places, listed only or with the
+    TPEx, three ways to fill (12 rules)."""
+    fills = (("當天盤後", "same"), ("隔天收盤", "next"), ("隔天開盤賣、收盤買", "split"))
+    return [DailyRule.model_validate({"factors": {"disposition_late": 1.0}, "event": True, "check": "daily", "keep": 1,
+                                      "min_hold": 0, "top": top, "universe": universe, "execution": execution,
+                                      "name": f"處置後半段才持有：最多 {top} 檔、{told}、{fill}成交"})
+            for top in (5, 10) for told, universe in (("上市", "twse"), ("上市＋上櫃", "all")) for fill, execution in fills]
+
+
 MODEL_R_FRAMES = (("", {}), ("：開盤賣、收盤買", {"execution": "split"}), ("：依波動度配置", {"weighting": "inverse_vol"}))
 
 
@@ -7747,6 +7768,7 @@ BATCHES["smcmarket"] = smc_market_batch
 BATCHES["modelw"] = model_w_batch
 BATCHES["modelx"] = model_x_batch                 # 2026-11-26
 BATCHES["flowrules"] = flow_batch                 # 2026-12-11
+BATCHES["disposition"] = disposition_batch        # 2026-12-11
 BATCHES["bear16"] = us_hot_twins_rest                # 2026-12-04
 BATCHES["month_end_a"] = lambda: month_end_half(0)   # 2026-12-04
 BATCHES["month_end_b"] = lambda: month_end_half(1)

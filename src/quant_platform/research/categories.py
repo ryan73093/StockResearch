@@ -178,6 +178,8 @@ def classify(spec: dict, source: str = "") -> dict[str, object]:
             traits.append("持有：不設最短持有")
         if spec.get("universe") == "all":
             traits.append("上市＋上櫃")
+        if spec.get("event"):                                 # 2026-12-11
+            traits.append("有事件才持有（沒事件的錢留現金）")
         if spec.get("switching") not in (None, "none"):
             traits.append("看成本才換股")
         if spec.get("winner_hold"):
