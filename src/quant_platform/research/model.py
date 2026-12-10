@@ -119,6 +119,11 @@ MODELS = {"ml_gbm": {"version": "gbm-1.0.0", "label": "rank"},
           # registered next version — model U's target (the return less the downside beta) with the four US features
           # model V's trees used (US_FEATURES_X); the yield curve (reversed out of sample) and the five unused ones left out
           "ml_gbm_x": {"version": "gbm-2.19.0", "label": "ensemble", "features": "extended_x", "target": "down_residual"},
+          # 2026-12-11 (docs/research/results.md「模型 Y：只用免費資料的接班版」, written before the run): model X without
+          # the nine features of the paid tables (they stopped on 11/20) plus the two signals of 12/11
+          # (FLOW_FEATURES_Y); the second one is the same without those two, gates only: what they add
+          "ml_gbm_y": {"version": "gbm-2.20.0", "label": "ensemble", "features": "extended_y", "target": "down_residual"},
+          "ml_gbm_y_base": {"version": "gbm-2.20.1", "label": "ensemble", "features": "extended_y_base", "target": "down_residual"},
           # 2026-11-19 (docs/research/results.md「模型 Q 靠哪幾份付費表」, written before the run): model R failed and its
           # rules earn half of model Q's — which tables carry it: model Q without the five long-history features
           # (margin maintenance, loans, block trades: PAID_LONG), and without the four that start in 2021-22
@@ -298,6 +303,9 @@ def version_features(version: str | None) -> tuple[str, ...]:
         return version_features("gbm-2.7.0") + SMC_FEATURES_W
     if kind == "extended_x":           # 2026-11-26: K's list and the four US features model V used
         return version_features("gbm-2.7.0") + US_FEATURES_X
+    if kind in ("extended_y", "extended_y_base"):      # 2026-12-11: I's list (nothing paid), the US four, the two signals
+        return (version_features("gbm-2.5.0") + US_FEATURES_X
+                + (FLOW_FEATURES_Y if kind == "extended_y" else ()))
     if kind == "extended_v":           # 2026-11-22: K's list and the US side
         return version_features("gbm-2.7.0") + US_FEATURES_V
     if kind == "extended_t":           # 2026-11-21: K's list and the factors measured in November
@@ -730,7 +738,7 @@ def _train_ensemble(fp, out: Path, x: np.ndarray, samples: list[int], eligible: 
 DOWN_GATES = {"gbm-2.12.0": "gbm-2.7.0", "gbm-2.13.0": "gbm-2.7.0", "gbm-2.13.1": "gbm-2.7.0", "gbm-2.13.2": "gbm-2.7.0",
               "gbm-2.13.3": "gbm-2.7.0", "gbm-2.14.0": "gbm-2.7.0", "gbm-2.15.0": "gbm-2.7.0",
               "gbm-2.16.0": "gbm-2.7.0", "gbm-2.17.0": "gbm-2.7.0", "gbm-2.18.0": "gbm-2.7.0",
-              "gbm-2.19.0": "gbm-2.7.0"}
+              "gbm-2.19.0": "gbm-2.7.0", "gbm-2.20.0": "gbm-2.7.0", "gbm-2.20.1": "gbm-2.7.0"}
 # 2026-11-25 (model W): the first version's seven SMC readings and the two structure states (smc.SMC_V2)
 SMC_FEATURES_W = ("smc_break_up_20", "smc_choch_up_20", "smc_ob_retest_10", "smc_fvg_retest_10", "smc_sweep_low_10",
                   "smc_discount", "smc_setup_10", "smc_structure", "smc_w_structure")
@@ -742,6 +750,8 @@ US_FEATURES_V = ("us_sox_beta", "us_peer_mom_20", "us_peer_mom_60", "us_peer_gap
 # 2026-11-26 (model X): the four of them model V's trees used (build/modelv_importance.py: 15th, 16th, 18th and 32nd
 # of 86); the yield curve was reversed out of sample and the peers', rate and dollar readings were 48th to 81st
 US_FEATURES_X = ("us_sox_beta", "market:us_hot", "market:us_vix", "market:us_yield2_60")
+# 2026-12-11 (model Y): the two signals measured strong and new that day; both from the exchange's own free tables
+FLOW_FEATURES_Y = ("signed_volume_120", "trust_streak_10")
 # 2026-11-21 (model T): the factors measured in November, outside FACTOR_LABELS — beta, the literature's behavior
 # factors (the skewness one way: a tree reads both ends), the balance sheet and the cash flow statement
 NOVEMBER_FEATURES = ("low_beta_250", "low_down_beta_250", "cgo_250", "beta_resid_mom_12", "illiquidity_60", "pair_gap_20",
@@ -754,6 +764,19 @@ DOWN_YEARS = (2021, 2022, 2023, 2024, 2025)
 DOWN_BETTER = 0.01          # in the stretches TAIEX fell: the top 20 at least this much more than the other's
 DOWN_GIVEN_UP = 0.005       # over every stretch: at most this much less than the other's
 DOWN_COUNT = 4              # years of the five whose top 20 beat TAIEX
+
+
+def stands_in(check: dict[str, object] | None) -> bool:
+    """2026-12-11 (docs/research/results.md「模型 Y」, written before the run): may a version reading no paid table take
+    model K's place — the same numbers as ``down_gate``, asked as "not worse" instead of "better": in the stretches
+    TAIEX fell not less than the other's, over every stretch at most DOWN_GIVEN_UP less, ahead of TAIEX in
+    DOWN_COUNT years. It opens the engine's test of its rules; it never counts as a pass of the gate."""
+    if not check or None in (check.get("fallen"), check.get("against_fallen"), check.get("top20_gain"),
+                             check.get("against_top20_gain")):
+        return False
+    return bool(check["fallen"] >= check["against_fallen"]
+                and check["top20_gain"] - check["against_top20_gain"] >= -DOWN_GIVEN_UP
+                and int(check.get("years_ahead") or 0) >= DOWN_COUNT)
 
 
 def down_gate(fp, folder: str | Path, against: str | Path, years=DOWN_YEARS) -> dict[str, object]:
