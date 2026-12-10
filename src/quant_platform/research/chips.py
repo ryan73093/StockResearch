@@ -522,12 +522,12 @@ class ChipStore:
             at = row.get(code)
             if at is None:
                 continue
-            first = sessions.searchsorted(pd.Timestamp(start))
-            last = sessions.searchsorted(pd.Timestamp(end), side="right") - 1      # the disposition's last session
-            known = sessions.searchsorted(pd.Timestamp(announced), side="right")   # the session after the notice
-            middle = first + (last - first + 1) // 2
-            if last > max(middle, known):
-                values[at, max(middle, known):last] = np.maximum(values[at, max(middle, known):last], float(order))
+            # 2026-12-11: from the notice's own dates (weekdays), not from session positions - cut at a day inside the
+            # disposition the later sessions are not there yet, and the truncation check found the middle had moved
+            length = int(np.busday_count(np.datetime64(start, "D"), np.datetime64(end, "D"))) + 1
+            middle = pd.Timestamp(np.busday_offset(np.datetime64(start, "D"), length // 2, roll="forward"))
+            late = (sessions >= middle) & (sessions < pd.Timestamp(end)) & (sessions > pd.Timestamp(announced))
+            values[at, late] = np.maximum(values[at, late], float(order))
         values[:, sessions <= pd.to_datetime(table["date"]).min()] = np.nan
         return values
 

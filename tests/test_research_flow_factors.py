@@ -64,6 +64,8 @@ def test_the_late_part_of_a_disposition_counts_from_its_middle_to_the_session_be
     assert np.nanmax(late[1]) == 0
     cut = ChipStore(tmp_path, days, ["1760.TW", "1101.TW"], np.full((2, len(days)), 50.0), until=date(2024, 2, 5))
     assert np.nanmax(cut.disposition_late()) == 0                                           # not announced yet
+    short = ChipStore(tmp_path, days[:at[date(2024, 2, 14)] + 1], ["1760.TW", "1101.TW"], np.full((2, at[date(2024, 2, 14)] + 1), 50.0))
+    assert np.array_equal(short.disposition_late(), late[:, :at[date(2024, 2, 14)] + 1], equal_nan=True)   # later sessions not there yet
 
 
 def test_the_flow_factors_are_rule_factors_held_out_of_the_searches_until_judged():
@@ -75,3 +77,13 @@ def test_the_flow_factors_are_rule_factors_held_out_of_the_searches_until_judged
     root = Path(__file__).resolve().parents[1] / "scripts"
     for name in ("research-pipeline.ps1", "start-research.ps1"):
         assert '"flowfactors"' in (root / name).read_text(encoding="utf-8-sig")
+
+
+def test_the_rules_of_the_two_that_passed_are_fifteen_in_three_frames():
+    rules = daily.BATCHES["flowrules"]()
+    assert len(rules) == 15 and len({rule.name for rule in rules}) == 15
+    assert all(set(rule.factors) <= {"signed_volume_120", "trust_streak_10", "ml_deep2"} and rule.min_hold == 0 for rule in rules)
+    assert sum(rule.execution == "split" for rule in rules) == 5 and sum(rule.weighting == "inverse_vol" for rule in rules) == 5
+    root = Path(__file__).resolve().parents[1] / "scripts"
+    for name in ("research-pipeline.ps1", "start-research.ps1"):
+        assert '"flowrules"' in (root / name).read_text(encoding="utf-8-sig")

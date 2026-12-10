@@ -5832,6 +5832,19 @@ def model_q_frames_batch() -> list[DailyRule]:
             for word, change in MODEL_Q_FRAMES]
 
 
+def flow_batch() -> list[DailyRule]:
+    """2026-12-11 (docs/research/results.md「上網找的新方向第一批」第二步, written before the run): the two readings the
+    strength analysis called strong and the novelty gate let through — the signed volume and the trust's buying
+    streak — alone, together and each beside the deep-learning ranking, in model R's three frames (15 rules)."""
+    sets = (("帶方向的成交量", {"signed_volume_120": 1.0}), ("投信連買天數", {"trust_streak_10": 1.0}),
+            ("帶方向的成交量＋投信連買天數", {"signed_volume_120": 1.0, "trust_streak_10": 1.0}),
+            ("深度學習第二版＋帶方向的成交量", {"ml_deep2": 1.0, "signed_volume_120": 1.0}),
+            ("深度學習第二版＋投信連買天數", {"ml_deep2": 1.0, "trust_streak_10": 1.0}))
+    return [DailyRule.model_validate({"factors": factors, "check": "weekly", "industry_cap": 0.3, "min_hold": 0, **change,
+                                      "name": f"{told}：前 20 名、每週換、同產業最多 3 成、不設最短持有{word}"})
+            for told, factors in sets for word, change in MODEL_R_FRAMES]
+
+
 MODEL_R_FRAMES = (("", {}), ("：開盤賣、收盤買", {"execution": "split"}), ("：依波動度配置", {"weighting": "inverse_vol"}))
 
 
@@ -7733,6 +7746,7 @@ BATCHES["smctiming"] = smc_timing_batch
 BATCHES["smcmarket"] = smc_market_batch
 BATCHES["modelw"] = model_w_batch
 BATCHES["modelx"] = model_x_batch                 # 2026-11-26
+BATCHES["flowrules"] = flow_batch                 # 2026-12-11
 BATCHES["bear16"] = us_hot_twins_rest                # 2026-12-04
 BATCHES["month_end_a"] = lambda: month_end_half(0)   # 2026-12-04
 BATCHES["month_end_b"] = lambda: month_end_half(1)
