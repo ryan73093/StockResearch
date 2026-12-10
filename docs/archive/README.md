@@ -15,3 +15,4 @@
 | `rl-environment.md`、`taiwan-data-source-assessment.md`、`authentication-roadmap.md` | 舊的 RL 實驗室、資料來源評估、多人登入規劃 | `docs/research/conclusions.md`、`docs/rules/data.md`、`docs/rules/services.md` |
 | `product-direction-review-2026-09-29.md`、`research-data-gap-audit-2026-08-22.md` | 一次性的檢討（含已作廢的 0050 核心配置） | `REQUIREMENTS.md`、`docs/rules/research.md` |
 | `agents_mapping_2026-11-11.md`、`p1_discussion_2026-11-13.md` | 規則搬家對照表、P1 討論題目（都已定案） | `docs/decisions.md` |
+| `development-roadmap-2026-12-10.md`、`research-criteria-2026-12-10.md`、`system-architecture-2026-12-10.md` | 路線圖、判定準則、系統架構在 2026-12-10 整理前的全文（已完成的階段、舊設計的關卡、10 月的圖與模組表） | `docs/development_roadmap.md`、`docs/research/criteria.md`、`docs/system_architecture.md` |

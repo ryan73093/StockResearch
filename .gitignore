@@ -17,3 +17,5 @@ artifacts/
 mlruns/
 logs/
 *.log
+# old session worktrees: full copies of the repository, kept out of searches (D-065)
+.claude/worktrees/
