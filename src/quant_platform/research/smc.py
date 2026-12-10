@@ -362,18 +362,34 @@ TIMING_POLICIES = {
 TIMING_ENTRIES = {"block": "smc_ob_retest_10", "gap": "smc_fvg_retest_10", "setup": "smc_setup_10"}
 
 
-def timing_wants(found: dict[str, np.ndarray], policy: str) -> np.ndarray:
+# 2026-12-07 (「SMC 第六版：小時 K」): the same policies read on hourly bars, alone or under the daily structure's
+# direction (the higher timeframe's bias, the way SMC is taught: the direction from above, the entry from below).
+HOURLY_POLICIES = {
+    "structure": "小時結構是多方就持有（下一根小時 K 開盤成交）",
+    "structure_d": "日線（前一天收盤）與小時結構都是多方才持有",
+    "block": "小時多方結構裡回測訂單塊進場，小時結構轉空出場",
+    "gap": "小時多方結構裡回測缺口（FVG）進場，小時結構轉空出場",
+    "setup": "小時完整進場（多方結構、折價區、回測訂單塊或缺口），小時結構轉空出場",
+    "setup_d": "日線結構是多方時才做小時的完整進場，小時結構轉空出場",
+    "sweep": "小時掃低回收進場，訊號失效（滿 10 根或收盤跌破掃低那根的最低價）出場",
+}
+
+
+def timing_wants(found: dict[str, np.ndarray], policy: str, bias: np.ndarray | None = None) -> np.ndarray:
     """sessions × symbols: after session t's close the policy wants to hold the stock (``found``: ``structure``'s
     output with ``weekly_structure``'s). An entry policy starts on its event's own session inside a bullish
-    structure and lasts until the structure is no longer bullish."""
+    structure and lasts until the structure is no longer bullish. ``bias`` (the same shape, known at t): the
+    structure policy holds only while it is true, an entry policy enters only while it is true."""
     bullish = found["smc_structure"] == 1
     if policy == "structure":
-        return bullish
+        return bullish if bias is None else bullish & bias
     if policy == "structure_w":
         return bullish & (found["smc_w_structure"] == 1)
     if policy == "sweep":
         return np.isfinite(found["smc_sweep_low_10"])
     fired = (found[TIMING_ENTRIES[policy]] >= 1.0) & bullish        # an event factor is 1 on its event's session
+    if bias is not None:
+        fired = fired & bias
     wants = np.zeros(bullish.shape, dtype=bool)
     held = np.zeros(bullish.shape[1], dtype=bool)
     for t in range(bullish.shape[0]):
