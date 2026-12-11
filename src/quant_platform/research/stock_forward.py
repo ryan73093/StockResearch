@@ -843,7 +843,8 @@ class StockForwardTracker:
             "excess": round((value - benchmark_value) / contributed, 6) if contributed else None,
             "holdings": holdings,
             "trades_today": [_trade(entry, names) for entry in trades if entry["day"] == day],
-            "adjustments_today": [{"code": str(entry["symbol"]).split(".")[0], "factor": entry["factor"]}
+            "adjustments_today": [{"code": str(entry["symbol"]).split(".")[0], "factor": entry["factor"],
+                                   "shares": entry.get("shares")}     # one for each part of a split account
                                   for entry in ledger if entry["day"] == day and entry["side"] == "ADJUST"],
             # daily engine 1.4.0: dividends net of the health-insurance premium, owned from the ex-date — the
             # cash shown includes what is declared and not yet paid
@@ -1212,8 +1213,7 @@ class StockForwardTracker:
         quotes = day_quotes(self._base, {(trade["code"], trade["date"]) for trade in trades})
         for trade in trades:
             trade["open"], trade["close"] = quotes.get((trade["code"], trade["date"]), (None, None))
-        adjustments = [{**entry, "date": record["date"]} for record in reversed(days)
-                       for entry in record.get("adjustments_today") or []]
+        adjustments = share_changes(days)
         # 2026-10-30 (使用者：直接用兩種方式，一個是未實現一個是已實現): each day's money counted beside its value
         counted = kept_by_day(days, self._costs) if item.get("kind") in ("daily", "blend") else {}
         series = [{"date": record["date"], "value": record["value"], "benchmark": record["benchmark_value"],
@@ -1257,6 +1257,33 @@ def day_quotes(base: str | Path, wanted: set[tuple[str, str]]) -> dict[tuple[str
     return output
 
 
+def shares_after_changes(units: dict[str, float], record: dict) -> dict[str, float]:
+    """2026-12-11: the shares of each held stock that ex-rights, a split or a capital reduction changed that morning,
+    before the day's trades: the evening's shares with the trades undone. A sale on that very day used to take its share of
+    the cost from the shares before the change (3714, 11/16: 83 shares became 44, all sold, 44/83 of the cost counted)."""
+    changed = {item["code"] for item in record.get("adjustments_today") or [] if units.get(item["code"], 0.0) > 1e-9}
+    if not changed:
+        return {}
+    after = {row["code"]: float(row["units"]) for row in record["holdings"] if row["code"] in changed}
+    for trade in record["trades_today"]:
+        if trade["code"] in changed:
+            after[trade["code"]] = after.get(trade["code"], 0.0) + float(trade["shares"]) * (
+                1 if trade["side"] == "SELL" else -1)
+    return {code: max(0.0, after.get(code, 0.0)) for code in changed}
+
+
+def share_changes(days: list[dict]) -> list[dict[str, object]]:
+    """Each stock's shares before and after ex-rights, a split or a capital reduction, newest first (the page)."""
+    found, units, names = [], {}, {}
+    for record in days:
+        for code, after in sorted(shares_after_changes(units, record).items()):
+            found.append({"date": record["date"], "code": code, "name": names.get(code, ""), "before": units[code],
+                          "after": after})
+        units = {row["code"]: float(row["units"]) for row in record["holdings"]}
+        names.update({row["code"]: row.get("name") or "" for row in record["holdings"]})
+    return found[::-1]
+
+
 def explain_trades(days: list[dict], why: dict[str, dict[str, str]], trim_above: float = 0.0
                    ) -> tuple[list[dict], dict[str, object]]:
     """2026-10-19 (使用者：前向觀察要看到每一筆買賣賺多少賠多少，還要有買賣的原因): every trade of one account, newest
@@ -1282,6 +1309,7 @@ def explain_trades(days: list[dict], why: dict[str, dict[str, str]], trim_above:
         notes = {str(symbol).split(".")[0]: text for symbol, text in (why.get(day) or {}).items()}
         paid_today = paid_before is not None and float(record["contributed"]) > paid_before + 0.5
         sold_today = any(trade["side"] == "SELL" for trade in record["trades_today"])
+        units.update(shares_after_changes(units, record))
         for trade in record["trades_today"]:
             code, shares, price = trade["code"], float(trade["shares"]), float(trade["price"])
             costs = float(trade.get("fee") or 0) + float(trade.get("tax") or 0)
@@ -1415,6 +1443,7 @@ def kept_by_day(days: list[dict], costs) -> dict[str, dict[str, float]]:
     basis: dict[str, float] = defaultdict(float)
     output = {}
     for record in days:
+        units.update(shares_after_changes(units, record))
         for trade in record["trades_today"]:
             code, shares, price = trade["code"], float(trade["shares"]), float(trade["price"])
             if trade["side"] == "BUY":
@@ -1775,9 +1804,17 @@ def _continuity(before: dict[str, object], record: dict[str, object]) -> list[st
     issues: list[str] = []
     day = record["date"]
     units = {item["code"]: item["units"] for item in before["holdings"]}
+    changes: dict[str, list[dict]] = {}
     for item in record.get("adjustments_today") or []:
         if item["code"] in units:
-            units[item["code"]] *= item["factor"]
+            changes.setdefault(item["code"], []).append(item)
+    spread: dict[str, float] = {}
+    for code, items in changes.items():                # one entry for each part of the account that holds the stock
+        factors = [float(item["factor"]) for item in items]
+        if all(item.get("shares") is not None for item in items):
+            units[code] += sum(float(item["shares"]) for item in items)
+        else:                                          # before 12/11 without the shares: between the parts' factors
+            units[code], spread[code] = units[code] * min(factors), units[code] * (max(factors) - min(factors))
     cash = before["cash"] + record["contributed"] - before["contributed"] + float(record.get("income_today") or 0.0)
     for trade in record["trades_today"]:
         amount = trade["shares"] * trade["price"]
@@ -1789,7 +1826,8 @@ def _continuity(before: dict[str, object], record: dict[str, object]) -> list[st
             cash += amount - trade["fee"] - trade["tax"]
     now = {item["code"]: item["units"] for item in record["holdings"]}
     for code in set(units) | set(now):
-        if abs(units.get(code, 0.0) - now.get(code, 0.0)) > UNITS_TOLERANCE:
+        more = now.get(code, 0.0) - units.get(code, 0.0)
+        if more < -UNITS_TOLERANCE or more > spread.get(code, 0.0) + UNITS_TOLERANCE:
             issues.append(f"{day} {code} 股數 {now.get(code, 0.0):.4f}，前一天加今天交易應為 {units.get(code, 0.0):.4f}")
     if abs(cash - record["cash"]) > VALUE_TOLERANCE + 0.5 * len(record["trades_today"]):
         issues.append(f"{day} 現金 {record['cash']:,.2f}，前一天加今天交易應為 {cash:,.2f}")

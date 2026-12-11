@@ -187,7 +187,7 @@
   </div>
   {% else %}<p class="muted" style="margin:0">還沒有交易。</p>{% endif %}
   {% if forward.adjustments %}
-  <p class="small" style="margin:10px 0 0">除權息調整：{% for entry in forward.adjustments %}{{ entry.date }} {{ entry.code }} 股數 ×{{ '%.4f' % entry.factor }}{% if not loop.last %}；{% endif %}{% endfor %}（股利以再投入的股數計）</p>
+  <p class="small" style="margin:10px 0 0">除權、分割、減資改變的股數：{% for entry in forward.adjustments %}{{ entry.date }} {{ entry.code }} {{ entry.name }} {{ '{:,.0f}'.format(entry.before) }} → {{ '{:,.0f}'.format(entry.after) }} 股{% if not loop.last %}；{% endif %}{% endfor %}（現金股利另外入帳）</p>
   {% endif %}
   <p class="col-help"><b>欄位說明</b>　<b>賺賠</b>：賣出那筆＝賣得的錢扣手續費和稅，減去這些股數的平均成本（買進價加手續費，除權息配的股數不加成本），括號是報酬率；買進那筆：這檔還拿著就顯示現在的帳面賺賠（市值減平均成本）；之後全部賣掉了就寫哪天賣出，賺賠看那筆賣出。股利現金另外入帳，不算在個別交易裡。<b>原因</b>：規則當天的決定——新進前 N 名（當天第幾名）、跌出保留區（當天第幾名，持有規則：月線上續抱的是跌破月線、固定持有的是持有滿幾天）、停損、大盤濾網；同一檔加碼是每月 5 日投入的錢或賣股後的現金補到目標比重，部分賣出是漲超過目標比重太多賣回。2026-10-19 之前的決定是事後依同一套規則補上的說明。</p>
   <p class="note">成交價＝當天收盤價加減 0.2%（買進較貴、賣出較便宜），和研究回測相同；盤後零股實測（R4）多數在收盤價成交，這個假設偏保守。這是模擬帳戶，不是實際下單。</p>
