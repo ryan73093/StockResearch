@@ -7096,6 +7096,57 @@ def hot_only_sample() -> list:
     return [twin for _hash, twin in drawn]
 
 
+SMOOTH_SESSIONS = 5           # smooth_twin: the option's one earlier use (10/07); not searched
+SMOOTH_DRAWN = "2026-12-11T09:00:00"
+
+
+def drawn_originals(before: str, skip: int, take: int, allowed) -> list[tuple[dict, int]]:
+    """(spec, trial) of ``take`` passing single rules after the first ``skip``, in the SHA-256 order of their rule
+    hashes (no result read): the latest results to RECENT_END in the register as it was at ``before``, so a restart
+    draws the same ones; ``allowed(spec)`` says which settings belong to the question."""
+    import hashlib
+    import json as _json
+
+    from quant_platform.research.registry import TrialRegistry, newest
+
+    research = Path("instance") / "research"
+    records = [record for record in TrialRegistry(research / "trials.jsonl").records() if record.created_at < before]
+    latest = newest(records, lambda record: record.kind == "candidate" and record.period == "recent")
+    found = []
+    for record in latest.values():
+        if tier(record.metrics or {})[0] not in PASSING_TIERS or (record.metrics or {}).get("end") != RECENT_END.isoformat():
+            continue
+        try:
+            spec = _json.loads((research / "reports" / record.report_file).read_text(encoding="utf-8"))["spec"]
+        except (OSError, ValueError, KeyError):
+            continue
+        if spec.get("kind") != "blend" and allowed(spec):
+            found.append((record.spec_hash, spec, record.trial_id))
+    found.sort(key=lambda item: hashlib.sha256(item[0].encode()).hexdigest())
+    return [(spec, trial) for _hash, spec, trial in found[skip:skip + take]]
+
+
+def smooth_twin(spec: dict, trial: int):
+    """The rule ``spec`` ranking on each factor's average over the last SMOOTH_SESSIONS sessions, nothing else changed."""
+    from quant_platform.research.holding import style_of
+
+    tail = f"・分數取近 {SMOOTH_SESSIONS} 日平均（#{trial}）｜持有：{style_of(spec) or '固定持有 20 天'}"
+    stem = str(spec.get("name") or "").split("｜")[0]
+    name = stem[:max(4, 80 - len(tail) - 1)] + ("…" if len(stem) > 80 - len(tail) - 1 else "") + tail
+    return DailyRule.model_validate({**spec, "smooth": SMOOTH_SESSIONS, "name": name})
+
+
+def smooth_sample() -> list:
+    """2026-12-11 (docs/research/results.md「分數取近 5 日平均」, written before the run): US_HOT_SAMPLE passing single
+    rules without a smoothing, a veto or a market-value limit — the ones after the 300 the batches of 12/07-12/10 used —
+    each ranking on the five-session average, against its own original."""
+    def allowed(spec: dict) -> bool:
+        return (not spec.get("smooth") and spec.get("exclude", "none") == "none" and not spec.get("large_caps")
+                and spec.get("vol_scale") not in (*MARKET_WAIT, "us_hot_half5"))
+
+    return [smooth_twin(spec, trial) for spec, trial in drawn_originals(SMOOTH_DRAWN, US_HOT_SAMPLE, US_HOT_SAMPLE, allowed)]
+
+
 LARGE_CAP_COUNT = 150         # large_cap_twin: the picks come from this many of the largest listed stocks
 
 
@@ -7775,6 +7826,7 @@ BATCHES["nodeep"] = no_deep_sample
 BATCHES["hotveto"] = hot_veto_sample
 BATCHES["largecap150"] = large_cap_sample
 BATCHES["hotonly"] = hot_only_sample
+BATCHES["smooth5"] = smooth_sample                # 2026-12-11
 BATCHES["smc2"] = smc2_batch                   # 2026-11-25
 BATCHES["smcveto"] = smc_veto_batch
 BATCHES["smcveto2"] = smc_veto_deep_batch
