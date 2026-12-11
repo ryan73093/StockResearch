@@ -194,6 +194,34 @@ def evaluate_blend(data, fp, blend: BlendRule, costs, benchmark_cache: dict | No
             "label": blend.label, **report}
 
 
+FIVE_DAYS = (0, 1, 2, 3, 4)
+FIVE_DAYS_WORD = "分五份、每天決策一份"
+
+
+def five_days(rule: "DailyRule", trial: int | None = None) -> BlendRule:
+    """2026-12-11 (docs/research/results.md「分五份、錯開日子決策」: passed): a weekly rule as one account in five equal
+    parts, deciding from Monday, Tuesday … Friday on — the week's rebalance luck averaged out. ``trial``: the rule's
+    number in the register, for the name."""
+    from quant_platform.research.holding import style_of
+
+    if rule.check != "weekly" or rule.check_day:
+        raise ValueError("only a weekly rule deciding on the week's first session is split in five")
+    spec = rule.canonical()
+    tail = f"・{FIVE_DAYS_WORD}" + (f"（#{trial}）" if trial else "") + (f"｜持有：{style_of(spec)}" if style_of(spec) else "")
+    stem = rule.name.split("｜")[0]
+    name = stem[:max(4, 80 - len(tail) - 1)] + ("…" if len(stem) > 80 - len(tail) - 1 else "") + tail
+    return BlendRule(name=name, sleeves=tuple(
+        Sleeve(rule=type(rule).model_validate({**spec, "check_day": day}), share=1 / len(FIVE_DAYS)) for day in FIVE_DAYS))
+
+
+def one_rule_of(spec: dict) -> dict | None:
+    """The rule ``five_days`` split, from a blend's spec; None for a blend of different rules."""
+    parts = [dict(sleeve.get("rule") or {}) for sleeve in spec.get("sleeves") or []]
+    if spec.get("core") or len(parts) < 2 or [part.pop("check_day", 0) for part in parts] != list(range(len(parts))):
+        return None
+    return parts[0] if all(part == parts[0] for part in parts) else None
+
+
 def run_blend_trial(blend: BlendRule, history: str | Path, registry, reports_dir: Path, costs, data, fp,
                     data_fingerprint: str, benchmark_cache: dict | None = None) -> tuple[object, dict]:
     from quant_platform.research.daily import ENGINE_VERSION, PERIOD, SEED_PLAN, input_digests, record_trial, rule_inputs

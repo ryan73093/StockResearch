@@ -605,6 +605,13 @@ def describe_rule(spec: dict) -> list[str]:
     from quant_platform.research.stock_rules import FACTORS
 
     if spec.get("kind") == "blend":                     # 2026-10-09: one account across strategy families
+        from quant_platform.research.blend import one_rule_of
+
+        one = one_rule_of(spec)
+        if one:                                         # 2026-12-11 (blend.five_days): one rule on different weekdays
+            weekdays = "、".join("一二三四五"[: len(spec["sleeves"])])
+            return [f"帳戶分成 {len(spec['sleeves'])} 等份，每份照同一個規則操作，分別在每週{weekdays}決策（遇休市順延）；各份之間不再平衡",
+                    *(line.replace(CHECK_WORDS["weekly"], "每份每週決策一次") for line in describe_daily(one))]
         lines = [f"帳戶分成 {len(spec['sleeves']) + (1 if spec.get('core') else 0)} 份，每份各自照自己的規則操作，"
                  "啟動資金與每月投入都照比例分；各份之間不再平衡"]
         from quant_platform.research.holding import named

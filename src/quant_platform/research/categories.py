@@ -127,6 +127,12 @@ def classify(spec: dict, source: str = "") -> dict[str, object]:
     """{"family", "families" (each family used), "detail" (for a multi-factor rule), "traits"}."""
     traits: list[str] = []
     if spec.get("kind") == "blend":
+        from quant_platform.research.blend import FIVE_DAYS_WORD, one_rule_of
+
+        one = one_rule_of(spec)
+        if one:                                  # 2026-12-11: one weekly rule in five parts is still that rule's family
+            same = classify(one, source)
+            return {**same, "traits": [FIVE_DAYS_WORD if word == "每週決策" else word for word in same["traits"]]}
         parts = [classify(sleeve.get("rule") or {}) for sleeve in spec.get("sleeves") or []]
         families = [item["family"] for item in parts]
         traits.append(_core(float(spec.get("core") or 0)))

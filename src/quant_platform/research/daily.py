@@ -7184,6 +7184,40 @@ def smooth_sample() -> list:
     return [smooth_twin(spec, trial) for spec, trial in drawn_originals(SMOOTH_DRAWN, US_HOT_SAMPLE, US_HOT_SAMPLE, allowed)]
 
 
+FIVE_DAYS_DRAWN = "2026-12-11T12:00:00"
+
+
+def five_days_batch() -> list:
+    """2026-12-11 (docs/research/results.md「選手池每組訊號最好的每週規則改成分五份」, written before the run): of the
+    passing weekly single rules, for each set of signals (factors and their weights) the one whose account from 2020-10
+    to RECENT_END ended with the most money, as one account in five parts deciding on different weekdays
+    (blend.five_days), the richest first. Not a rule reading paid tables that stopped."""
+    from pathlib import Path as _Path
+
+    from quant_platform.research.blend import five_days
+    from quant_platform.research.pool import pool_view
+    from quant_platform.research.registry import TrialRegistry
+
+    def allowed(spec: dict) -> bool:
+        return (spec.get("check") == "weekly" and not spec.get("check_day") and not spec.get("free") and not spec.get("core")
+                and spec.get("universe", "twse") == "twse")
+
+    research = _Path("instance") / "research"
+    stopped = {row["spec_hash"] for row in pool_view(research)["daily"] if row.get("stale_data")}
+    records = {record.trial_id: record for record in TrialRegistry(research / "trials.jsonl").records()}
+    best: dict[tuple, tuple[float, int, dict]] = {}
+    for spec, trial in drawn_originals(FIVE_DAYS_DRAWN, 0, len(records), allowed):
+        metrics = records[trial].metrics or {}
+        if records[trial].spec_hash in stopped:
+            continue
+        money = metrics.get("since_2020_sold_value") or metrics.get("since_2020_final_value") or 0.0
+        key = tuple(sorted(spec["factors"].items()))
+        if key not in best or (money, -trial) > best[key][:2]:
+            best[key] = (money, -trial, spec)
+    return [five_days(DailyRule.model_validate(spec), -number)
+            for _money, number, spec in sorted(best.values(), key=lambda item: item[:2], reverse=True)]
+
+
 LARGE_CAP_COUNT = 150         # large_cap_twin: the picks come from this many of the largest listed stocks
 
 
@@ -7864,6 +7898,7 @@ BATCHES["hotveto"] = hot_veto_sample
 BATCHES["largecap150"] = large_cap_sample
 BATCHES["hotonly"] = hot_only_sample
 BATCHES["smooth5"] = smooth_sample                # 2026-12-11
+BATCHES["fivedays"] = five_days_batch
 BATCHES["smc2"] = smc2_batch                   # 2026-11-25
 BATCHES["smcveto"] = smc_veto_batch
 BATCHES["smcveto2"] = smc_veto_deep_batch
