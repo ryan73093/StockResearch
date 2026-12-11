@@ -142,7 +142,7 @@
 - 大搜尋的結果 `instance\research\scans` 整個是連到 `D:\StockResearch-data\scans` 的連結（12/04，D-053）：程式的路徑不變，新的搜尋直接寫在 D 槽。刪這個資料夾底下的東西就是刪 D 槽的；要拿掉連結只刪連結本身，不用遞迴刪除（`build/scans_to_d.ps1` 的寫法）。
 - 作廢的模型副本（`models` 底下 `*.leaky-*`、`*.superseded-*`，程式不讀）在 `D:\StockResearch-data\old-models`（12/06 從 C 槽搬過去，2.1 GB）；以後再留作廢副本直接放那裡。測試暫存不留在 C 槽：`run-tests.ps1` 放 D 槽、每週自動測試跑完刪掉自己的暫存（12/06 清掉 `build` 底下十月留下的 175 個測試暫存資料夾，6.1 GB）。
 - 不常讀的歷史資料在 D 槽（D-064），放 `D:\StockResearch-data` 下同名的位置，原路徑留連結、程式不用改：
-  - 模型（`models` 底下）：舊世代 `gbm-1.0.0`～`1.4.0`、`gbm-2.0.0`～`2.6.0`、`gbm-2.13.1`～`2.13.3`；沒有前向帳戶在用的 `gbm-2.8.0`、`gbm-2.13.0`～`2.19.0`、`dl-5.0.0`～`7.1.0`；`models_long`。
+  - 模型（`models` 底下）：舊世代 `gbm-1.0.0`～`1.4.0`、`gbm-2.0.0`～`2.6.0`、`gbm-2.13.1`～`2.13.3`；沒有前向帳戶在用的 `gbm-2.8.0`、`gbm-2.13.0`～`2.21.0`、`dl-5.0.0`～`7.1.0`；很少帳戶在用的 `gbm-2.10.0`、`gbm-2.11.0`；`models_long`。
   - `predictions`、`instance\archive\legacy`；`history\raw\twse_stock_all` 的 2004～2024；`history\raw\finmind` 的 `branches`（73 萬個小檔）、`govbank`、`TaiwanStockKBar`、`TaiwanStockPrice`、`TaiwanStockPriceAdj`、`TaiwanStockPriceLimit`、`TaiwanStockLoanCollateralBalance`、`TaiwanStockMarginMaintenance`、`TaiwanStockBrokerDailyConcentration`。
   - 十月、十一月的一次性量測檔（原本在 `build`）在 `D:\StockResearch-data\build-old`，沒有留連結。
 - 要再搬：先看檔案最後讀取時間和誰會讀。D 槽讀一個小檔 5～30 毫秒、閒置 20 分鐘會停轉，網頁與盤後流程會讀的不搬；D 槽和第二份備份是同一顆硬碟，不能重做的（試驗登錄、報告、前向紀錄、資料庫）留 C 槽。跑 `scripts/move-to-d.ps1 -Folders <instance 底下的路徑>`（複製、核對數量與位元組、建連結、抽樣比對內容，才刪 C 槽的；有程式開著的那次不換）；拿掉連結只刪連結本身。
