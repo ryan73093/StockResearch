@@ -22,7 +22,7 @@ import time
 import urllib.parse
 import urllib.request
 
-SKIP = ("ai=1", "/promotion", "line-test", "/static/", ".json", "/logout", "/auth/", "download", "mailto:", "${")
+SKIP = ("ai=1", "/promotion", "/static/", ".json", "/logout", "/auth/", "download", "mailto:", "${")
 LEGACY = ("/ai-trading", "/google-trends", "/point-in-time-data", "/odd-lot", "/reports", "/news", "/rl-lab", "/shadow-trading",
           "/promotions", "/model-governance", "/intraday-features", "/corporate-events", "/explain", "/market/legacy",
           "/database", "/automation", "/macro-data", "/taiwan-data", "/data-pipeline", "/data-quality", "/stocks",

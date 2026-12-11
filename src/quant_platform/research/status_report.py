@@ -199,8 +199,7 @@ def render(state: dict[str, object]) -> str:
         lines.append(f"  等待：{row['name']}（{str(row['since'])[:16].replace('T', ' ')} 起）：{row['reason']}")
     for row in flow["broken"]:
         lines.append(f"  {row['status']}：{row['name']}（{str(row['since'])[:16].replace('T', ' ')} 開始）")
-    lines.append("  失敗通知：" + {"line": "LINE", "email": "信箱"}.get(state.get("channel") or "",
-                                                                   "沒有管道（LINE 與信箱都沒設定，失敗不會通知）✗"))
+    lines.append("  失敗通知：" + ("信箱" if state.get("channel") else "沒有管道（信箱沒設定，失敗不會通知）✗"))
     if state.get("job_failures"):
         lines.append(f"  排程工作最近 24 小時失敗 {len(state['job_failures'])} 個")
         lines += [f"  失敗：{row['name']}（{row['at'][5:16].replace('T', ' ')}）：{row['error']}"

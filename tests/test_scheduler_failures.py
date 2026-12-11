@@ -31,7 +31,7 @@ def test_the_workers_listener_writes_the_failure_down_and_sends_it(tmp_path):
     sent = []
     container = SimpleNamespace(
         settings=SimpleNamespace(database_url=f"sqlite:///{tmp_path / 'instance' / 'quant_platform.db'}", public_url=""),
-        notification_service=SimpleNamespace(send=lambda key, title, text: sent.append((key, title)) or "disabled"))
+        notification_service=SimpleNamespace(send_failure=lambda key, title, text: sent.append((key, title)) or "disabled"))
     job = SimpleNamespace(id="model_retrain", name="模型重訓（交易日 22:45）")
     scheduler = SimpleNamespace(get_job=lambda job_id: job if job_id == "model_retrain" else None)
     listener = runner.failure_listener(container, scheduler)
@@ -56,13 +56,13 @@ def test_the_status_and_the_daily_check_show_the_failed_jobs(tmp_path):
 
 
 def test_no_channel_for_the_failures_is_red_and_the_status_says_so(tmp_path, monkeypatch):
-    """2026-11-12: with neither LINE nor email set, every failure notification ended as "disabled" and nothing said so."""
+    """2026-11-12: with no mailbox set, every failure notification ended as "disabled" and nothing said so."""
     research = tmp_path / "research"
     research.mkdir()
     name = "失敗通知有管道可以送出"
     monkeypatch.setattr(invariants, "notification_channel", lambda: None)
     found = {item["name"]: item for item in invariants.run(research, date(2026, 11, 12), windows=[], memory=[], now=NOW)}[name]
-    assert not found["ok"] and "LINE 與信箱都沒有設定" in found["detail"]
+    assert not found["ok"] and "信箱沒有設定" in found["detail"]
     assert "失敗通知：沒有管道" in status.render(status.collect(research, NOW))
     monkeypatch.setattr(invariants, "notification_channel", lambda: "email")
     found = {item["name"]: item for item in invariants.run(research, date(2026, 11, 12), windows=[], memory=[], now=NOW)}[name]
@@ -75,13 +75,10 @@ def test_the_channel_is_read_from_the_settings(monkeypatch):
 
     from quant_platform.config import settings as settings_module
 
-    base = dict(line_enabled=False, line_channel_access_token="", line_to="", email_enabled=False, smtp_host="smtp.x",
+    base = dict(email_enabled=False, smtp_host="smtp.x",
                 smtp_from="", report_email_to="")
     monkeypatch.setattr(settings_module, "get_settings", lambda: SimpleNamespace(**base))
     assert invariants.notification_channel() is None                   # a host alone is not a channel
     monkeypatch.setattr(settings_module, "get_settings", lambda: SimpleNamespace(
         **{**base, "email_enabled": True, "smtp_from": "a@x", "report_email_to": "b@x"}))
     assert invariants.notification_channel() == "email"
-    monkeypatch.setattr(settings_module, "get_settings", lambda: SimpleNamespace(
-        **{**base, "line_enabled": True, "line_channel_access_token": "t", "line_to": "u"}))
-    assert invariants.notification_channel() == "line"

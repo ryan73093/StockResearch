@@ -59,7 +59,6 @@ class PlanDecision:
     budget: float = 0.0
     data_time: str = ""
     missed_day: date | None = None  # the invest session this catch-up advice makes up for
-    every_session: bool = False     # 2026-12-11: the plan follows a rule — any session may have orders, none is "the invest day"
 
 
 def clamped_date(year: int, month: int, day: int) -> date:
@@ -109,7 +108,7 @@ class PlanDecisionService:
 
         today = now.date()
         calendar = self._calendar_store.calendar("TW")
-        base = {"plan_version": plan.version, "strategy": spec.name, "every_session": True}
+        base = {"plan_version": plan.version, "strategy": spec.name}
         if not calendar.is_trading_day(today):
             return PlanDecision("idle", "今天休市，不需操作", invest_day=calendar.next_trading_day(today),
                                 reasons=["這個規則每個交易日 13:50 的盤後單出來後才列委託。"], **base)

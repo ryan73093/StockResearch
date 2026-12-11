@@ -211,33 +211,3 @@ def test_what_counts_as_broken(tmp_path):
     assert blocking(history, previous) == []
     store(tmp_path, SESSIONS, chips=SESSIONS[2])
     assert "落後 6 個交易日" in blocking(history, previous)[0]
-
-
-# --- 2026-12-11: LINE — a rule's quiet day is not an invest day gone wrong -----------------------------------------------
-def test_line_calls_a_rules_quiet_day_a_quiet_day(tmp_path):
-    from quant_platform.config import Settings
-    from quant_platform.scheduler.runner import notify_plan_advice
-
-    def told(decision, now, summary=True):
-        sent = []
-        line = SimpleNamespace(enabled=True, send=lambda key, title, text, once=True: sent.append((key, title, text)) or "sent")
-        notify_plan_advice(SimpleNamespace(
-            settings=Settings(line_daily_summary=summary), notification_service=line,
-            plan_decision_service=SimpleNamespace(decide=lambda moment: decision),
-            market_calendar=SimpleNamespace(calendar=lambda market: SimpleNamespace(holiday_aware=True, closure=lambda day: None))),
-            now)
-        return sent
-
-    approvals.approve(tmp_path, A, listed(A))
-    orders_file(tmp_path)
-    same = service(tmp_path, cash=1_200.0, holdings=[("2330.TW", 98), ("1101.TW", 1976)]).decide(at(14, 16))
-    (key, title, text), = told(same, at(14, 16))
-    assert key == "daily:2026-10-05" and title == "今日不需操作" and "投入日" not in text and "下一個交易日 13:50" in text
-    assert told(same, at(14, 16), summary=False) == []
-    (key, _title, text), = told(service(tmp_path).decide(at(14)), at(14))
-    assert key == "plan:2026-10-05" and "照規則的委託" in text and "投入日" not in text
-    store(tmp_path, SESSIONS[:-1])
-    broken = service(tmp_path).decide(at(14, 16))
-    assert told(broken, at(14, 5)) == []                                             # it may still come right
-    (key, title, text), = told(broken, at(14, 16))
-    assert key == "plan-problem:2026-10-05" and "投入日" not in title + text and "先不列委託" in text

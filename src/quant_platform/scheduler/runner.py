@@ -144,9 +144,7 @@ def _notify_failure(container: "Container", key: str, what: str, error: str | No
     from quant_platform.application.notifications import failure_text
 
     try:
-        # 2026-11-12: LINE when it is on, else email when it is set (NotificationService.send_failure)
-        service = container.notification_service
-        (getattr(service, "send_failure", None) or service.send)(
+        container.notification_service.send_failure(       # by email, when the mailbox is set
             key, f"{what}失敗", failure_text(what, error, container.settings.public_url)
         )
     except Exception:  # a notification problem must not hide the original failure
@@ -274,52 +272,6 @@ def backup_database(container: "Container") -> object | None:
     except Exception as exc:
         _notify_failure(container, f"backup:{datetime.now().date()}", "夜間資料庫備份", str(exc))
         raise
-
-
-def notify_plan_advice(container: "Container", now: datetime | None = None) -> str | None:
-    """Trading days 13:45–14:25 (REQUIREMENTS §11). Invest days: push the plan's
-    orders once the close is in; at 14:15 warn once when the close is still
-    missing or no share is affordable. Other days: one "no action" summary
-    unless LINE_DAILY_SUMMARY=false."""
-    from datetime import time as clock
-
-    from quant_platform.application.notifications import idle_text, plan_advice_text, plan_problem_text
-
-    service = container.notification_service
-    if not service.enabled:
-        return None
-    zone = ZoneInfo(container.settings.scheduler_timezone)
-    local_now = (now or datetime.now(zone)).astimezone(zone)
-    if not clock(13, 45) <= local_now.time() <= clock(14, 25):
-        return None
-    if _exchange_closure(container, "TW", local_now) is not None:
-        return None
-    decision = container.plan_decision_service.decide(local_now)
-    today = local_now.date()
-    public_url = container.settings.public_url
-    if decision.invest_day != today:
-        if decision.kind == "idle" and container.settings.line_daily_summary:
-            return service.send(f"daily:{today}", "今日不需操作", idle_text(decision, today, public_url))
-        return None
-    missed = getattr(decision, "missed_day", None)
-    if getattr(decision, "every_session", False):
-        # 2026-12-11: a plan that follows an approved rule may have orders any session: a day without any is a quiet
-        # day (the daily summary), not an invest day gone wrong — it was sent as 投入日提醒 after 14:15
-        if decision.kind == "rebalance":
-            return service.send(f"plan:{today}", "今天的委託", plan_advice_text(decision, public_url))
-        if decision.kind == "idle":
-            return (service.send(f"daily:{today}", "今日不需操作", idle_text(decision, today, public_url))
-                    if container.settings.line_daily_summary else None)
-        if decision.kind == "missing_data" and local_now.time() >= clock(14, 15):
-            return service.send(f"plan-problem:{today}", "今天沒有委託可列", plan_problem_text(decision, public_url))
-        return None
-    if decision.kind in {"invest", "rebalance"}:
-        if missed is not None:  # once per missed invest day, not every session until a buy is reported
-            return service.send(f"plan-catch-up:{missed}", "補買提醒", plan_advice_text(decision, public_url))
-        return service.send(f"plan:{today}", "今日投入建議", plan_advice_text(decision, public_url))
-    if missed is None and decision.kind in {"missing_data", "idle"} and local_now.time() >= clock(14, 15):
-        return service.send(f"plan-problem:{today}", "投入日提醒", plan_problem_text(decision, public_url))
-    return None
 
 
 def mirror_research(container: "Container") -> object | None:
@@ -1837,17 +1789,6 @@ def _add_maintenance_jobs(scheduler: "BaseScheduler", container: "Container") ->
         coalesce=True,
         max_instances=1,
         misfire_grace_time=6 * 3600,
-    )
-    scheduler.add_job(
-        notify_plan_advice,
-        args=[container],
-        trigger=CronTrigger(day_of_week="mon-fri", hour="13-14", minute="*/5", timezone=timezone),
-        id="line_plan_advice",
-        name="LINE 投入日建議（投入日 13:45–14:25 每 5 分鐘，每天最多一則）",
-        replace_existing=True,
-        coalesce=True,
-        max_instances=1,
-        misfire_grace_time=120,
     )
     scheduler.add_job(
         refresh_market_calendar,

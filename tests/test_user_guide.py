@@ -71,13 +71,13 @@ def test_onboarding_checklist_follows_the_real_setup(setup):
     container, client = setup
 
     body = client.get("/").get_data(as_text=True)
-    assert "開始使用" in body and "0／4" in body and "建立投資計畫" in body
+    assert "開始使用" in body and "0／3" in body and "建立投資計畫" in body
 
     container.investment_plan_service.save({
         "monthly_amount": "10000", "salary_day": "5", "strategy_key": "benchmark_dca", "max_drawdown_tolerance": "30",
     })
     body = client.get("/").get_data(as_text=True)
-    assert "開始使用" in body and "1／4" in body                       # a plan, no deposit yet
+    assert "開始使用" in body and "1／3" in body                       # a plan, no deposit yet
 
     container.actual_account_service.record_cash_flow({"kind": "deposit", "day": "2026-09-01", "amount": "10000"})
     assert 'id="onboarding"' not in client.get("/").get_data(as_text=True)   # plan and deposit: done

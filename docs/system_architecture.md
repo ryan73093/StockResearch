@@ -29,7 +29,7 @@
 | D12 | 研究資料集（長歷史日線、公司行動、總報酬）與研究報告放在 `instance/research/`，以 Parquet／JSON 保存並附 SHA-256；回測引擎只讀這些檔案，不讀寫 SQLite，也不經過 worker。資料集的初次建立用命令列在背景執行；之後由 worker 每個交易日 15:15 只補抓當月與今年（`research_history_refresh`，初次建立前自動略過） | 研究可重現（資料指紋＋設定檔雜湊＋引擎版本 → 報告雜湊），且研究工作不會拖慢或干擾每日流程 |
 | D13 | 試驗的資料指紋只涵蓋期間結束日以前的資料（`MarketData.fingerprint_until`，逐日串接雜湊），研究 CLI 一次載入全部目錄序列；排行與 PBO 只用目前資料版本的試驗，舊版保留並計入試驗次數 | 每日新增行情不會把同一設定變成「新試驗」灌水試驗次數；歷史資料被修正時舊結果自動退出排行，但多重檢定仍保守計數 |
 | D14 | 成本以券商設定檔表示（`research/costs.py` 的 `BROKERS`：保守、國泰、台新），每天決策規則的研究一律用國泰（流程帶 `--broker cathay`），沒指定時用保守；計畫選定的券商用於今日建議、預設手續費與影子帳戶 | 研究用使用者實際券商的費率；實際操作的估算貼近使用者的券商 |
-| D15 | 通知走 LINE Messaging API push（使用者自己的官方帳號），以 `notification_deliveries` 記錄並以鍵去重；請求帶 `X-Line-Retry-Key` | LINE Notify 已停止；單人使用不需 webhook；重試不會重複送達，排程可每 5 分鐘重跑 |
+| D15 | 只有失敗才通知，寄信箱；以 `notification_deliveries` 記錄並以鍵去重（LINE 2026-12-11 拿掉，D-069） | 今天的委託看首頁；同一個失敗不會重複寄 |
 | D16 | AI 研究員是每週六 22:00 的提案者：模型輸出經 StrategySpec 驗證的設定檔，由現有引擎在開發期回測並登錄；模型只看得到 2015-06～2020-09 的結果，也不接觸下單與每日建議（2026-10-09 起改成每週六最多提 2 個每天決策的規則） | 研究可重現、每個提案都計入多重檢定；模型的錯誤只會產生被拒絕或失敗的試驗，不會影響資金 |
 | D17 | 單一行情來源（2026-10-06，S9-W03）：台股日線只存研究資料的 Parquet（證交所、櫃買全市場日行情，含下市；當天收盤由官方 MI_INDEX 補上）；今日、持倉、計畫、模擬帳戶與研究都讀它（`research/prices.py`）；SQLite 不再寫台股日線 | 一種資料只存一處；研究與每日建議看到同一個收盤價 |
 | D18 | 研究新設計（2026-10-04，S9-W02）：資料從 2015-06 起、門檻看 2020-10 以後、每個交易日都能決策、帳戶是啟動資金 30 萬＋每月 1 萬；分級 T0～T3；名單上的規則每月滾動前向觀察；T0 的定義在 `docs/trading_rules.md` §7 | 2005 年的市場制度（漲跌幅 7%、沒有盤中零股）和現在不同；只在月初決策不符合實際 |
@@ -87,7 +87,6 @@ flowchart TB
     RES --> WEB
     WEB --> CF["Home 統一登入＋Cloudflare Tunnel"] --> USER["使用者（電腦／iPad／手機）"]
     FILL["使用者回報成交"] --> LEDGER
-    TICKET --> LINE["LINE 通知"]
 ```
 
 SQLite（`instance/quant_platform.db`）只留應用資料：計畫、成交與現金、模擬帳戶、排程與資料品質紀錄、美股日線、舊研究摘要。
@@ -106,7 +105,6 @@ sequenceDiagram
     M->>M: 13:30 收盤
     W->>R: 13:49～14:25 每分鐘抓官方收盤（MI_INDEX），到手即停
     W->>W: 13:50 台股每日流程（研究資料模式：收盤、交易日檢查、名冊比對、原始品質）
-    W->>U: 13:45～14:25 每 5 分鐘檢查：投入日收盤後的 LINE 建議（有設定時）
     W->>U: 13:50 起，收盤表一到就算今天的盤後單（每個前向帳戶，14:30 前下單）
     Note over U: 13:40～14:30 盤後零股收單，14:30 集合競價
     W->>R: 14:40 新聞（前一交易日、成交值前 150 檔與前向持股）
@@ -280,7 +278,7 @@ flowchart LR
 |---|---|
 | `market_calendar/` | 官方交易日曆與臨時休市（已建立；CLI：`python -m quant_platform.market_calendar`） |
 | `research/` | 研究地基（S3，已建立）：`history/`（官方長歷史抓取、快取、Parquet 資料集、除權息依表頭解析與參考價檢查、總報酬、Yahoo 交叉核對、盤後零股成交分布與各限價成交率、目錄宣告的分割、00631L 上市前的合成回填 `synthesize_backfill`；CLI `python -m quant_platform.research.history`）、`costs.py`（手續費、證交稅、盤後零股成交價、今日委託限價 `order_limit`、券商設定檔）、`cashflow.py`（投入計畫）、`spec.py`（策略設定檔 v1 與四個基準）、`market.py`（資料載入與期間資料指紋）、`engine.py`（現金流回測）、`compare.py`（對定期定額的滾動視窗比較）、`registry.py`（試驗登錄與資料版本）、`periods.py`（期間與最終驗證期關卡）、`statistics.py`、`significance.py`（DSR、PBO、bootstrap）、`batches.py`、`summary.py`、`forward.py`（前向模擬）、`metrics.py`、`reports.py`；CLI `python -m quant_platform.research baselines|trial|batch|trials|stats|schema|legacy`（`--broker`、`--cost-scale`、`--execution-lag`）。其他指令看 `--help` |
-| `application/notifications.py` | LINE Messaging API push、去重與傳送紀錄、訊息內容（S5-W07；設定 `docs/line-notifications.md`） |
+| `application/notifications.py` | 失敗通知：寄信箱、去重與傳送紀錄 |
 | `research/history/stocks.py` | 證交所每日全市場行情（含後來下市的公司）一天一檔快取，每年一個 Parquet（`history/stocks/twse/`）；CLI `python -m quant_platform.research.history stocks`；worker 15:15 研究資料更新後 `append_current_year` 補當年缺的日子（R2），上櫃也補（櫃買官方行情，查詢要帶 `type=EW`）。上櫃歷史（R6）：`history tpex` 把 FinMind `TaiwanStockPrice`（2000 起、含下市）整理成 `history/stocks/tpex/`；轉上市的股票只留轉上市前的日子 |
 | `research/daily.py` | 新設計（S9-W02）：每天決策的規則（`DailyRule`）、因子矩陣（清單看程式 `RULE_FACTORS`：價格、成交、技術指標、籌碼、月營收、財報；另有模型分數 `ml_gbm*`）、排名與保留、帳戶模擬（啟動資金＋每月、核心 0050、每筆最低金額）、2015-06 起與 2020-10 起、滾動 1／3 年視窗、門檻、登錄（期間 `recent`）；`python -m quant_platform.research daily --name <批次>（清單看程式的 BATCHES）`。持股與換手（2026-10-06～07）：依波動度配置（`weighting`）、帳戶跌破 200 日均線換 0050（`account_filter`）、分數取近 N 日平均（`smooth`）、每週決策（`check`）、學習出場（`exit_model`），預設值都不進規則雜湊。股票池 `universe`（上市／上市＋上櫃，R6）；風險控制（R7）：產業上限、移動停損（`stop_loss`，停損後 20 個交易日不買回）、加權指數 200 日均線濾網（`market_filter`）。資料版本 `fingerprint`：期間內的上市（＋上櫃）行情、0050、除權息事件、該股票池代號的籌碼資料（只算到期間結束，夜間更新不會改變它） |
 | `scripts/slim-legacy-tables.ps1`、`scripts/slim_legacy_tables.py` | 資料庫瘦身（S9-W06）：停服務、複製備份到 `instance/backups/pre-slim-<時間>/`、筆數與封存一致才清空 12 張舊研究結果表、VACUUM、一定重新啟動服務；紀錄在 `instance/research/logs/slim-<時間>.log`。回復：停服務後把備份（10 月的兩份在 `D:\StockResearch-data\old-db-backups`）複製回 `instance/` |

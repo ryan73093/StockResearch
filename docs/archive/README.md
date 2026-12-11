@@ -21,3 +21,4 @@
 | `ui_review_2026-11-13.md` | 11/13 的介面檢查（已定案、已修） | `docs/rules/ui.md` |
 | `rag-knowledge-v3.5.md`、`google-trends.md` | 暫停模組的說明 | `REQUIREMENTS.md` §13；`docs/video-knowledge.md` |
 | `requirements-old-design-2026-12-11.md` | 需求文件裡停用的舊設計與已完成的遷移 | `REQUIREMENTS.md` |
+| `line-notifications.md` | LINE 通知的設定（使用者 2026-12-11 說不再用） | `docs/decisions.md` D-069 |

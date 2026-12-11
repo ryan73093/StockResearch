@@ -62,7 +62,6 @@
 | S5-W04 定期定額影子帳戶 | 用使用者真實現金流日期與金額模擬「同一天改買基準 ETF」；XIRR、回撤對照 | doing（第一版上線，等正式資料驗收） |
 | S5-W05 前向模擬 | 研究候選策略以模擬帳戶逐日執行，保存當天真實產生的建議；每週摘要 | doing（第一版上線，等正式資料驗收） |
 | S5-W06 退場舊決策程式 | `after_hours_ai.py`、`decision_support.py` 的有效規則轉為策略設定檔 | doing（第一版上線，等正式資料驗收） |
-| S5-W07 LINE 通知 | LINE Messaging API push | blocked（等使用者設定 LINE，`docs/line-notifications.md`） |
 
 ## S10 個股規則接進每日建議
 

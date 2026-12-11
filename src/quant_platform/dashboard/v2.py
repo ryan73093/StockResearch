@@ -85,7 +85,6 @@ DOCS = {
     "handoff": ("目前工作（交接）", "docs/development_handoff.md"),
     "risks": ("專案風險與排除", "docs/project_risks.md"),
     "history": ("開發歷程", "DEVELOPMENT_HISTORY.md"),
-    "line": ("LINE 設定", "docs/line-notifications.md"),
     # 2026-11-11 (D 工作包): the research method split into three; the key stays (links point to it), now the conclusions
     "research_method": ("研究：現行結論", "docs/research/conclusions.md"),
     "research_criteria": ("研究：判定準則", "docs/research/criteria.md"),
@@ -99,7 +98,7 @@ DOCS = {
 # 2026-10-17 (使用者：要在 sidebar 看到專案資訊——路線圖、專案紀錄、開發歷程): the project pages, in this order
 PROJECT_DOCS = ("roadmap", "trading", "agents", "decisions", "handoff", "risks", "history", "research_method",
                 "research_criteria", "research_results", "requirements",
-                "architecture", "dl_review", "ai_methods", "taiwan_quant", "ai_full", "line", "guide")
+                "architecture", "dl_review", "ai_methods", "taiwan_quant", "ai_full", "guide")
 JOB_LABELS = {
     "daily_market_data": "日線行情",
     "taiwan_research_data": "台股籌碼與基本面",
@@ -127,7 +126,6 @@ MAINTENANCE_JOBS = (
     (time(2, 30), "預測封存", "每日；舊實驗預測移到 Parquet"),
     (time(3, 0), "資料庫備份", "每日；最近 2 份在 C 槽，7 份在 D 槽"),
     (time(13, 30), "收盤資料時效實測", "交易日每分鐘到 14:45；記錄各來源公布時間"),
-    (time(13, 45), "LINE 投入日建議", "投入日每 5 分鐘到 14:25，收盤到了就發一則；14:15 仍缺資料時提醒"),
     (time(13, 49), "官方收盤表", "交易日每分鐘到 14:25，抓到證交所全市場收盤就停（今日、持倉、計畫用）"),
     (time(14, 40), "新聞收集", "交易日；前一個交易日、成交值前 150 檔與前向觀察持股"),
     (time(15, 15), "研究資料補抓", "交易日；ETF 與指數、上市與上櫃個股當年行情、除權息"),
@@ -1171,7 +1169,7 @@ def create_v2_blueprint(dependencies) -> Blueprint:
             alerts.append("台股行情還沒更新到今天")
         last = dependencies.notification_service.status()["last"]
         if last is not None and last.status != "sent":
-            alerts.append("LINE 最近一則通知失敗")
+            alerts.append("最近一則失敗通知沒有寄出去（信箱）")
         memory = host_memory.memory_alert(host_memory.read_host_memory())
         if memory:
             alerts.append(memory)
@@ -1181,15 +1179,12 @@ def create_v2_blueprint(dependencies) -> Blueprint:
         """The "開始使用" checklist on the Today page; it stays until a plan and a deposit exist."""
         account = dependencies.actual_account_service.overview(include_shadow=False)
         deposited = any(flow.kind == "deposit" for flow in account.flows)
-        line_ready = dependencies.notification_service.status()["configured"]
         steps = [
             {"label": "建立投資計畫", "hint": "每月投入、薪資日、策略與券商", "href": "/plan",
              "done": investment_plan is not None},
             {"label": "記錄入金", "hint": "目前證券帳戶的現金（含已持有股票的成本）", "href": "/holdings",
              "done": deposited},
             {"label": "回報已持有的股票或 ETF", "hint": "沒有持股可略過", "href": "/holdings", "done": bool(account.trades),
-             "optional": True},
-            {"label": "設定 LINE 通知", "hint": "專案資訊 › LINE 設定", "href": "/project/line", "done": line_ready,
              "optional": True},
         ]
         return {
@@ -1198,22 +1193,19 @@ def create_v2_blueprint(dependencies) -> Blueprint:
             "done": sum(1 for step in steps if step["done"]),
         }
 
-    def line_tile() -> dict[str, str]:
+    def failure_mail_tile() -> dict[str, str]:
+        """Where a failure is sent (email only; LINE was taken out on 2026-12-11, D-069)."""
         status = dependencies.notification_service.status()
         if not status["configured"]:
-            return {"label": "LINE 通知", "state": "未設定", "badge": "",
-                    "detail": ".env 填入 LINE 的 token 與 user ID（步驟見專案資訊「LINE 設定」）"}
-        if not status["enabled"]:
-            return {"label": "LINE 通知", "state": "已關閉", "badge": "badge--warn", "detail": "LINE_ENABLED=false"}
+            return {"label": "失敗通知", "state": "信箱未設定", "badge": "",
+                    "detail": "排程或檢查失敗時只寫在網站上；要寄信就在 .env 填信箱"}
         last = status["last"]
-        if last is None:
-            return {"label": "LINE 通知", "state": "已啟用", "badge": "badge--ok", "detail": "尚未傳送過；可按下方測試"}
-        failed = last.status != "sent"
+        failed = last is not None and last.status != "sent"
         return {
-            "label": "LINE 通知",
-            "state": "最近一則失敗" if failed else "已啟用",
+            "label": "失敗通知",
+            "state": "最近一封寄不出去" if failed else "寄信箱",
             "badge": "badge--bad" if failed else "badge--ok",
-            "detail": f"最近 {_taipei_text(last.attempted_at)}・{last.subject.split('｜', 1)[-1]}"
+            "detail": "還沒寄過" if last is None else f"最近 {_taipei_text(last.attempted_at)}・{last.subject.split('｜', 1)[-1]}"
             + (f"：{last.error[:60]}" if failed and last.error else ""),
         }
 
@@ -2415,7 +2407,7 @@ def create_v2_blueprint(dependencies) -> Blueprint:
         from quant_platform.research import invariants         # 2026-10-20: the owner's decisions checked daily
 
         items.append(invariants.tile(invariants.latest(_instance_dir(dependencies.settings.database_url) / "research")))
-        items.append(line_tile())
+        items.append(failure_mail_tile())
         access_on = dependencies.settings.auth_mode == "cloudflare-access"
         items.append({
             "label": "外網發布",
@@ -2472,24 +2464,7 @@ def create_v2_blueprint(dependencies) -> Blueprint:
             tool_groups=TOOL_GROUPS,
             checked_at=_taipei_text(now),
             project_docs=[(key, DOCS[key][0]) for key in PROJECT_DOCS],
-            line_enabled=dependencies.notification_service.enabled,
         )
-
-    @blueprint.post("/system/line-test")
-    def system_line_test():
-        now = datetime.now(TAIPEI)
-        status = dependencies.notification_service.send(
-            f"test:{now:%Y%m%d%H%M%S}", "測試訊息",
-            f"【交易研究分析平台】測試訊息 {now:%Y-%m-%d %H:%M}\n收到這則代表 LINE 通知設定可用。", once=False,
-        )
-        messages = {
-            "sent": ("已傳送測試訊息，請查看 LINE。", "success"),
-            "disabled": ("LINE 通知尚未設定或未啟用。", "error"),
-            "failed": ("傳送失敗，原因見「LINE 通知」狀態。", "error"),
-        }
-        text, category = messages.get(status, (status, "error"))
-        flash(text, category)
-        return redirect(url_for("v2.system"))
 
     @blueprint.get("/project")
     @blueprint.get("/project/<key>")

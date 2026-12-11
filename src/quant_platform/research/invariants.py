@@ -80,13 +80,11 @@ def own_windows(windows: list[dict[str, object]], root: Path) -> list[dict[str, 
 
 
 def notification_channel() -> str | None:
-    """Where a failure notification would go out, by the settings: "line", "email", or None (2026-11-12; the same rule
-    as ``NotificationService.failure_channel`` — a mail host alone is not a channel)."""
+    """Where a failure notification would go out, by the settings: "email" or None (2026-11-12; the same rule as
+    ``NotificationService.failure_channel`` — a mail host alone is not a channel; LINE was taken out on 2026-12-11)."""
     from quant_platform.config import settings as settings_module
 
     settings = settings_module.get_settings()
-    if settings.line_enabled and settings.line_channel_access_token and settings.line_to:
-        return "line"
     if settings.email_enabled and settings.smtp_host and settings.smtp_from and settings.report_email_to:
         return "email"
     return None
@@ -636,12 +634,12 @@ def run(research: str | Path, today: date, backups: Path | None = None,
                          daily_module.RECENT_END == wanted_end,
                          wanted_end.isoformat() if daily_module.RECENT_END == wanted_end else
                          f"回測終點 {daily_module.RECENT_END}，當月截止日 {wanted_end}：改 daily.RECENT_END 並部署，再啟動 monthend_a、monthend_b 把選手池重跑到新的終點（不會自己重跑）"))
-    # 2026-11-12: with no channel every failure notification ended as "disabled" — red until LINE or the mail is set
+    # 2026-11-12: with no channel every failure notification ended as "disabled" — red until the mailbox is set
     try:
         channel = notification_channel()
         checks.append(_check("失敗通知有管道可以送出", "docs/archive/problem_register_2026-11-11.md P6：失敗通知沒有管道",
-                             channel is not None, {"line": "LINE", "email": "信箱"}.get(channel or "",
-                             "LINE 與信箱都沒有設定：.env 要填 EMAIL_ENABLED、SMTP_HOST、SMTP_FROM、REPORT_EMAIL_TO（與帳號密碼），或 LINE 的三項")))
+                             channel is not None, "信箱" if channel else
+                             "信箱沒有設定：.env 要填 EMAIL_ENABLED、SMTP_HOST、SMTP_FROM、REPORT_EMAIL_TO（與帳號密碼）"))
     except Exception as exc:                            # noqa: BLE001 - not able to look is reported, not hidden
         checks.append(_check("失敗通知有管道可以送出", "docs/archive/problem_register_2026-11-11.md P6", False, f"沒辦法檢查：{str(exc)[:120]}"))
     # 2026-11-02: the paid tables were downloaded once and stopped on 10-21/22; 147 forward accounts read them (directly
