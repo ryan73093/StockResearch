@@ -44,9 +44,11 @@ def catalog(research: str | Path) -> dict[str, ApprovedRule]:
 
 
 def today(research: str | Path, rule_hash: str, cash: float, held: dict[str, int], day: date,
-          costs=None) -> dict[str, object]:
+          costs=None, previous: date | None = None) -> dict[str, object]:
     """Today's orders for the owner's account following ``rule_hash``. ``state``: "waiting" — the day's 13:50 orders
-    are not written yet; "no_account" — they are, without this rule; "ready" — ``result`` is my_orders.plan's."""
+    are not written yet; "no_account" — they are, without this rule; "blocked" (2026-12-11, with ``previous``, the
+    session before) — the data they read are broken, ``reasons`` says how (quality.blocking); "ready" — ``result`` is
+    my_orders.plan's."""
     from quant_platform.research import my_orders
     from quant_platform.research.after_close import load
 
@@ -59,5 +61,11 @@ def today(research: str | Path, rule_hash: str, cash: float, held: dict[str, int
     if entry is None:
         return {"state": "no_account"}
     closes, before = my_orders.closes(base, day)
+    if previous is not None:
+        from quant_platform.research.quality import blocking
+
+        reasons = blocking(base / "history", previous, closes)
+        if reasons:
+            return {"state": "blocked", "reasons": reasons}
     return {"state": "ready", "result": my_orders.plan(entry, cash, held, closes, before, costs),
             "holdings": sum(1 for row in entry.get("holdings") or [] if row.get("shares"))}

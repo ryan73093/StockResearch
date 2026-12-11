@@ -1256,6 +1256,15 @@ def create_v2_blueprint(dependencies) -> Blueprint:
             "detail": f"{len(series)} 個序列・資料到 {last or '—'}",
         }
 
+    def orders_blocked(research_dir: Path, day: date | None, closes: dict[str, float]) -> list[str]:
+        """2026-12-11: why the orders of ``day`` must not be followed (research/quality.py ``blocking``), [] when sound."""
+        from quant_platform.research.quality import blocking
+
+        if day is None:
+            return []
+        previous = dependencies.market_calendar.calendar("TW").previous_trading_day(day, inclusive=False)
+        return blocking(research_dir / "history", previous, closes)
+
     quality_cache: dict[str, object] = {}
 
     def research_quality(now: datetime) -> dict[str, object] | None:
@@ -1412,7 +1421,7 @@ def create_v2_blueprint(dependencies) -> Blueprint:
             issues_head = issue_tracker.headline(issue_tracker.read(_instance_dir(dependencies.settings.database_url) / "research"))
         except Exception:  # noqa: BLE001
             logger.exception("Issue lights failed")
-        approved_rules, approved_day = [], None
+        approved_rules, approved_day, approved_blocked = [], None, []
         try:                      # 2026-12-07 (S10-W03): the rules the owner approved, today's orders for the account
             from quant_platform.research import approvals, my_orders
 
@@ -1428,6 +1437,7 @@ def create_v2_blueprint(dependencies) -> Blueprint:
                 cash, held, _recorded = my_orders.account(
                     dependencies.actual_account_service.overview(include_shadow=False))
                 closes = my_orders.closes(research_dir, approved_day) if approved_day else ({}, {})
+                approved_blocked = orders_blocked(research_dir, approved_day, closes[0])
                 approved_rules = my_orders.approved_today(approved, (report or {}).get("rules") or [],
                                                           (pool or {}).get("daily") or [], cash, held, *closes)
         except Exception:  # noqa: BLE001 — the page shows without the block
@@ -1436,6 +1446,7 @@ def create_v2_blueprint(dependencies) -> Blueprint:
             "v2/today.html",
             active_nav="today",
             approved_rules=approved_rules,
+            approved_blocked=approved_blocked,
             approved_day=approved_day,
             approved_is_today=approved_day == day,
             issues_head=issues_head,
@@ -2046,13 +2057,14 @@ def create_v2_blueprint(dependencies) -> Blueprint:
             except ValueError:
                 money = 300_000.0
             cash, held = money, {}
-        result = None
+        result, blocked = None, []
         if chosen:
             today, before = my_orders.closes(research_dir, day)
+            blocked = orders_blocked(research_dir, day, today)
             result = my_orders.plan(chosen, cash, held, today, before)
         return render_template("v2/research_my_orders.html", active_nav="research", research_tab="my-orders",
                                day=day, today=datetime.now(TAIPEI).date(), report=report, options=options,
-                               chosen=chosen, result=result, recorded=recorded, money=money,
+                               chosen=chosen, result=result, blocked=blocked, recorded=recorded, money=money,
                                jobs=JobLog(research_dir).jobs())
 
     @blueprint.get("/research/agents")

@@ -372,20 +372,40 @@ def with_money(rows: list[dict], accounts: list[dict], cutoff: str) -> list[dict
     the month's forward test with the two moneys T0 is judged by, from the rule's forward account opened after the
     cutoff (``StockForwardTracker.summary()``): ``ahead_kept`` — 已拿到的錢 (a gain once sold, every loss) against the
     same money in 0050 sold today; ``ahead_sold`` — both sold today. ``usable`` is then "not behind 0050 by both", the
-    same rule as T0 (trading_rules §7); a row with no account yet keeps the value it had (the month's first evening)."""
+    same rule as T0 (trading_rules §7); on the month's first evening, before any account is open, a row keeps the value
+    it had. 2026-12-11: once the month has accounts, a rule without one yet is not usable — its book value was counted
+    as if it were the two moneys (3,295 rules new on the list: ``status`` 3,148, the home page 2,924)."""
     by_rule = {str(row.get("rule_hash")): row for row in accounts
                if not row.get("stopped") and str(row.get("since") or "") > cutoff and row.get("kept") and row.get("sell_all")}
     output = []
     for row in rows:
         account = by_rule.get(str(row.get("rule_hash")))
         if account is None:
-            output.append(row)
+            output.append({**row, "book_usable": row.get("book_usable", row.get("usable")), "usable": False}
+                          if by_rule and row.get("ahead_kept") is None else row)
             continue
         kept_ahead, sold_ahead = float(account["kept"]["ahead"]), float(account["sell_all"]["ahead"])
         output.append({**row, "ahead_kept": round(kept_ahead, 0), "ahead_sold": round(sold_ahead, 0),
                        "book_usable": row.get("book_usable", row.get("usable")),
                        "money_date": account.get("date"), "usable": kept_ahead >= 0 and sold_ahead >= 0})
     return output
+
+
+def restate(research: str | Path, accounts: list[dict]) -> dict | None:
+    """2026-12-11: the newest month's list kept with the two moneys of the accounts as just recorded — written after every
+    forward record (the 15:30 job, the flows' ``forward`` step), so what reads the file (``status``, the status table)
+    says the same number as the home page, which reads the accounts (使用者 11/14：同一個問題全站一個數字, D-046 第 9 項).
+    The flows grade new rules and test them before their accounts open; until then those rows had only a book value."""
+    payload = latest(research)
+    if not payload or not payload.get("holdout"):
+        return None
+    cutoff = str(payload["cutoff"])
+    payload["holdout"] = with_money(payload["holdout"], accounts, cutoff)
+    payload["money_refreshed_at"] = datetime.now(UTC).isoformat(timespec="seconds")
+    save(research, date.fromisoformat(cutoff), payload)
+    rows = payload["holdout"]
+    return {"cutoff": cutoff, "rows": len(rows), "usable": sum(1 for row in rows if row.get("usable")),
+            "no_account": sum(1 for row in rows if row.get("ahead_kept") is None)}
 
 
 def _universe(row: dict) -> str:

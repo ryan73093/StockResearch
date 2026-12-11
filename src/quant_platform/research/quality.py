@@ -17,6 +17,11 @@ import pyarrow.parquet as pq
 
 LIMIT = 0.105          # the daily price limit is 10%; a tick of rounding above it
 STALE_CHIPS = 5        # sessions the chip data may lag before it is a warning (no nightly update yet)
+# 2026-12-11, what stops the day's orders (``blocking``). Measured on the 1,504 sessions from 2020-10 to 2026-12-10: the
+# listed stocks with a close were never under 98.75% of the session before's, and at most 7 stocks a day moved beyond
+# LIMIT (ex-rights days and new listings included) — both bars are far outside what a true day looks like
+LEAST_SHARE = 0.95
+MOST_JUMPS = 20
 
 
 def _last_two(path: Path) -> tuple[date | None, dict[str, dict], dict[str, dict]]:
@@ -117,6 +122,63 @@ def check(history: str | Path, research_dir: str | Path, expected: date, session
         "warn" if any(row["status"] != "ok" for row in rows) or [move for move in moves if not move["explained"]] else "ok")
     moves.sort(key=lambda move: -abs(move["change"]))
     return {"expected": expected.isoformat(), "rows": rows, "moves": moves, "gone": gone, "status": worst}
+
+
+_CLOSES: dict[str, object] = {}
+
+
+def _closes_through(history: Path, previous: date) -> tuple[list[date], dict[str, float], dict[str, float]]:
+    """The listed stocks' sessions up to ``previous`` (this and last year's files) and the closes of the last two."""
+    folder = history / "stocks" / "twse"
+    paths = [path for path in (folder / f"{previous.year - 1}.parquet", folder / f"{previous.year}.parquet") if path.is_file()]
+    key = (str(folder.resolve()), previous, tuple(path.stat().st_mtime_ns for path in paths))
+    if _CLOSES.get("key") != key:
+        days: list[date] = []
+        parts = []
+        for path in paths:
+            table = pq.read_table(path, columns=["date", "code", "close"], filters=[("date", "<=", previous)])
+            days += pc.unique(table["date"]).to_pylist()
+            parts.append(table)
+        days = sorted(set(days))
+
+        def closes(day: date | None) -> dict[str, float]:
+            return {} if day is None else {row["code"]: float(row["close"]) for part in parts
+                                           for row in part.filter(pc.equal(part["date"], day)).to_pylist() if row["close"]}
+
+        _CLOSES.update(key=key, value=(days, closes(days[-1] if days else None), closes(days[-2] if len(days) > 1 else None)))
+    return _CLOSES["value"]
+
+
+def _jumps(now: dict[str, float], before: dict[str, float]) -> int:
+    return sum(1 for code, close in now.items() if before.get(code) and abs(close / before[code] - 1) > LIMIT)
+
+
+def blocking(history: str | Path, previous: date, today: dict[str, float] | None = None) -> list[str]:
+    """2026-12-11 (需求 §3「資料品質閘門未通過時…暫停…並說明原因」, which nothing did): why today's orders must not be
+    listed, in the owner's words; empty when the data are sound. ``previous``: the session before today, whose closes
+    the 13:50 orders ranked on; ``today``: {code: close} of the table they read (none kept: not judged). A store with no
+    listed stocks at all is not judged here — no orders come out of it either."""
+    history = Path(history)
+    if not (history / "stocks" / "twse").is_dir():
+        return []
+    days, last, earlier = _closes_through(history, previous)
+    if not days or days[-1] < previous:
+        return [f"上市股的收盤資料只到 {days[-1] if days else '（沒有）'}，今天的委託要用到 {previous} 的收盤。"]
+    reasons = []
+    if earlier and _jumps(last, earlier) >= MOST_JUMPS:
+        reasons.append(f"{previous} 的收盤資料有 {_jumps(last, earlier)} 檔一天漲跌超過 10%，平常最多個位數，這一天的資料多半是壞的。")
+    if today:
+        if len(today) < LEAST_SHARE * len(last):
+            reasons.append(f"今天的收盤表只有 {len(today):,} 檔，前一個交易日有 {len(last):,} 檔，表不完整。")
+        if _jumps(today, last) >= MOST_JUMPS:
+            reasons.append(f"今天的收盤表有 {_jumps(today, last)} 檔漲跌超過 10%，平常最多個位數，多半是資料壞了。")
+    chips = history / "chips" / "TaiwanStockShareholding.parquet"
+    if chips.is_file():
+        newest = pc.max(pq.read_table(chips, columns=["date"])["date"]).as_py()
+        behind = sum(1 for day in days if newest is None or day > newest)
+        if behind > STALE_CHIPS:
+            reasons.append(f"籌碼資料停在 {newest}，已經落後 {behind} 個交易日。")
+    return reasons
 
 
 def ex_rights_events(history: str | Path, year: int) -> dict[str, dict]:

@@ -40,6 +40,7 @@
 <section class="card" style="margin-bottom:16px">
   <div class="card__head"><h2>你核准的規則：今天要買賣什麼 <span class="badge badge--accent">{{ approved_rules|length }} 個</span></h2>
     <span class="muted small">{% if approved_day %}照 {{ approved_day.strftime('%m/%d') }} 收盤後的盤後單{% if not approved_is_today %}（不是今天的，只供對照）{% endif %}・{% endif %}平台不下單，要你自己在券商下</span></div>
+  {% if approved_blocked %}<p class="small down" style="margin:0 0 8px"><strong>這一天的資料有問題，先不要照下面的委託做：</strong>{{ approved_blocked|join('') }}</p>{% endif %}
   <ul class="reasons" style="margin:0">
   {% for rule in approved_rules %}
     <li><a href="/research/my-orders?rule={{ rule.rule_hash }}"><strong>{{ rule.name }}</strong></a>

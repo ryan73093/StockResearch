@@ -372,8 +372,10 @@ def build_container(settings: Settings | None = None) -> Container:
         point_in_time_repository,
         calendar_store=market_calendar,
     )
+    # 2026-12-11: the last trade is read from the research prices; SQLite's Taiwan bars stop at 2026-10-06, so "no trade
+    # for three sessions" was true of every stock and the roster alone decided
     listing_reconciliation = TaiwanListingReconciliationService(
-        universe_repository, market_bar_repository, TwseCompanyProvider(),
+        universe_repository, prices, TwseCompanyProvider(),
         job_run_repository, calendar_store=market_calendar,
     )
     daily_research_pipeline = DailyResearchPipeline(

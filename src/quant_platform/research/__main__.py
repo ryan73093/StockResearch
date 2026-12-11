@@ -2295,7 +2295,14 @@ def main() -> int:
             raise SystemExit("不再提供：持有方式是策略的一部分，平台不替規則轉換（使用者 2026-10-20；轉換程式 10-21 已刪除）")
         written = tracker.record(day)
         print(f"{day}：寫入 {len(written)} 筆個股規則前向紀錄", flush=True)
-        for row in tracker.summary():
+        from quant_platform.research import rolling
+
+        accounts = tracker.summary()
+        month = rolling.restate(RESEARCH, accounts)      # 2026-12-11: the list's two moneys as just recorded
+        if month:
+            print(f"當月名單（截止 {month['cutoff']}）：{month['rows']} 個、當月可用 {month['usable']} 個、"
+                  f"還沒有前向帳戶 {month['no_account']} 個", flush=True)
+        for row in accounts:
             print(f"{row['name']}（{row['since']} 起）：{row['sessions']} 個交易日、投入 {row['contributed']:,.0f}、"
                   f"資產 {row['value']:,.0f}、0050 {row['benchmark_value']:,.0f}、持股 {len(row['holdings'])} 檔、"
                   f"費稅 {row['costs']:,}；對帳 {'正常' if not row['problems'] else '；'.join(row['problems'])}")

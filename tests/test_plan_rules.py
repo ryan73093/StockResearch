@@ -161,3 +161,83 @@ def test_the_plan_page_lists_an_approved_rule_and_the_home_page_follows_it(tmp_p
     assert "策略：你核准的規則：規則a" in home
     approvals.revoke(tmp_path / "research", A)
     assert "請到計畫頁改選" in client.get("/").get_data(as_text=True)
+
+
+# --- 2026-12-11: broken data stop the day's orders (需求 §3), and say why ---------------------------------------------
+def store(research, days, codes=1000, broken=0, chips=None):
+    """A listed-stock store: every code at 10 on each day; ``broken`` codes at 20 on the last one."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    folder = research / "history" / "stocks" / "twse"
+    folder.mkdir(parents=True, exist_ok=True)
+    rows = [(day, f"{1000 + code}", 20.0 if day == days[-1] and code < broken else 10.0) for day in days for code in range(codes)]
+    pq.write_table(pa.table({"date": [row[0] for row in rows], "code": [row[1] for row in rows],
+                             "close": [row[2] for row in rows]}), folder / "2026.parquet")
+    if chips:
+        (research / "history" / "chips").mkdir(parents=True, exist_ok=True)
+        pq.write_table(pa.table({"date": [chips]}), research / "history" / "chips" / "TaiwanStockShareholding.parquet")
+
+
+SESSIONS = [date(2026, 9, day) for day in (21, 22, 23, 24, 28, 29, 30)] + [date(2026, 10, 1), date(2026, 10, 2)]
+
+
+def test_broken_data_stop_the_days_orders_and_say_why(tmp_path):
+    approvals.approve(tmp_path, A, listed(A))
+    orders_file(tmp_path)
+    store(tmp_path, SESSIONS, chips=date(2026, 10, 1))
+    assert service(tmp_path).decide(at(14)).kind == "rebalance"                      # sound: the orders as before
+    store(tmp_path, SESSIONS[:-1])                                                   # Friday's closes never came
+    late = service(tmp_path, holdings=[("2330.TW", 98)]).decide(at(14))
+    assert late.kind == "missing_data" and late.orders == [] and late.headline == "今天的資料有問題，先不列委託"
+    assert "只到 2026-10-01" in late.reasons[0] and "持股先不用動" in late.reasons[-1]
+
+
+def test_what_counts_as_broken(tmp_path):
+    from quant_platform.research.quality import blocking
+
+    history, previous = tmp_path / "history", SESSIONS[-1]
+    assert blocking(history, previous) == []                                         # no store: not judged here
+    store(tmp_path, SESSIONS, broken=19)                                             # a wild day is not a broken one
+    assert blocking(history, previous) == []
+    store(tmp_path, SESSIONS, broken=20)
+    assert "20 檔一天漲跌超過 10%" in blocking(history, previous)[0]
+    store(tmp_path, SESSIONS)
+    table = {f"{1000 + code}": 10.0 for code in range(1000)}
+    assert blocking(history, previous, table) == []
+    assert "只有 900 檔" in blocking(history, previous, dict(list(table.items())[:900]))[0]
+    assert "漲跌超過 10%" in blocking(history, previous, {**table, **{f"{1000 + code}": 5.0 for code in range(25)}})[0]
+    store(tmp_path, SESSIONS, chips=SESSIONS[3])                                     # five sessions behind: allowed
+    assert blocking(history, previous) == []
+    store(tmp_path, SESSIONS, chips=SESSIONS[2])
+    assert "落後 6 個交易日" in blocking(history, previous)[0]
+
+
+# --- 2026-12-11: LINE — a rule's quiet day is not an invest day gone wrong -----------------------------------------------
+def test_line_calls_a_rules_quiet_day_a_quiet_day(tmp_path):
+    from quant_platform.config import Settings
+    from quant_platform.scheduler.runner import notify_plan_advice
+
+    def told(decision, now, summary=True):
+        sent = []
+        line = SimpleNamespace(enabled=True, send=lambda key, title, text, once=True: sent.append((key, title, text)) or "sent")
+        notify_plan_advice(SimpleNamespace(
+            settings=Settings(line_daily_summary=summary), notification_service=line,
+            plan_decision_service=SimpleNamespace(decide=lambda moment: decision),
+            market_calendar=SimpleNamespace(calendar=lambda market: SimpleNamespace(holiday_aware=True, closure=lambda day: None))),
+            now)
+        return sent
+
+    approvals.approve(tmp_path, A, listed(A))
+    orders_file(tmp_path)
+    same = service(tmp_path, cash=1_200.0, holdings=[("2330.TW", 98), ("1101.TW", 1976)]).decide(at(14, 16))
+    (key, title, text), = told(same, at(14, 16))
+    assert key == "daily:2026-10-05" and title == "今日不需操作" and "投入日" not in text and "下一個交易日 13:50" in text
+    assert told(same, at(14, 16), summary=False) == []
+    (key, _title, text), = told(service(tmp_path).decide(at(14)), at(14))
+    assert key == "plan:2026-10-05" and "照規則的委託" in text and "投入日" not in text
+    store(tmp_path, SESSIONS[:-1])
+    broken = service(tmp_path).decide(at(14, 16))
+    assert told(broken, at(14, 5)) == []                                             # it may still come right
+    (key, title, text), = told(broken, at(14, 16))
+    assert key == "plan-problem:2026-10-05" and "投入日" not in title + text and "先不列委託" in text

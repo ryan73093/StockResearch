@@ -88,6 +88,28 @@ def test_the_months_usable_is_not_behind_0050_by_both_moneys():
     assert view["money"] == {"rows": 2, "kept": 1, "sold": 2, "both": 1} and len(view["usable"]) == 1
 
 
+def test_the_stored_month_list_says_the_same_number_as_the_accounts(tmp_path):
+    """2026-12-11: ``status`` read the stored list (3,148 usable, 3,295 of them new rules judged on book value before
+    their accounts opened), the home page the accounts (2,924). The list is restated after every forward record."""
+    from datetime import date
+
+    from quant_platform.research import rolling, status_report
+
+    rows = [{"rule_hash": key, "usable": True, "value": 330.0, "benchmark_value": 320.0, "start": "2026-11-02"} for key in "abc"]
+    payload = {"cutoff": "2026-10-31", "graded": [{"rule_hash": key, "passed": True} for key in "abc"], "holdout": rows}
+    rolling.save(tmp_path, date(2026, 10, 31), payload)
+    accounts = [{"rule_hash": "a", "since": "2026-11-02", "date": "2026-12-10", "kept": {"ahead": 5.0}, "sell_all": {"ahead": 9.0}},
+                {"rule_hash": "b", "since": "2026-11-02", "date": "2026-12-10", "kept": {"ahead": 5.0}, "sell_all": {"ahead": -1.0}}]
+    assert [row["usable"] for row in rolling.with_money(rows, [], "2026-10-31")] == [True] * 3       # the first evening
+    assert rolling.restate(tmp_path, accounts) == {"cutoff": "2026-10-31", "rows": 3, "usable": 1, "no_account": 1}
+    stored = rolling.latest(tmp_path)["holdout"]
+    assert [row["usable"] for row in stored] == [True, False, False] and stored[2]["book_usable"] is True
+    assert status_report.lists(tmp_path, date(2026, 12, 11))["months"][-1]["usable"] == 1
+    again = rolling.with_money(stored, [*accounts, {**accounts[0], "rule_hash": "c"}], "2026-10-31")  # its account opens
+    assert [row["usable"] for row in again] == [True, False, True] and again[2]["book_usable"] is True
+    assert rolling.restate(tmp_path / "nothing", accounts) is None
+
+
 def test_a_wrong_address_gets_the_sites_own_page(client):
     """E-14: a mistyped address answered "404 Not Found" in English with no navigation."""
     page = client.get("/research/rules/not-a-rule", headers={"Accept": "text/html"})

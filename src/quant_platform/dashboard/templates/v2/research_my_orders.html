@@ -51,6 +51,9 @@
   {% endif %}
 </section>
 
+{% if blocked %}
+<section class="card" data-notab><p class="down" style="margin:0"><strong>這一天的資料有問題，先不要照下面的單做：</strong>{{ blocked|join('') }}</p></section>
+{% endif %}
 {% if not result or not result.ok %}
 <section class="card"><p style="margin:0">算不出來：{{ result.reason if result else '沒有這個規則今天的前向帳戶' }}。</p></section>
 {% else %}

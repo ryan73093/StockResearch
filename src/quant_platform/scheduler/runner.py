@@ -302,6 +302,17 @@ def notify_plan_advice(container: "Container", now: datetime | None = None) -> s
             return service.send(f"daily:{today}", "今日不需操作", idle_text(decision, today, public_url))
         return None
     missed = getattr(decision, "missed_day", None)
+    if getattr(decision, "every_session", False):
+        # 2026-12-11: a plan that follows an approved rule may have orders any session: a day without any is a quiet
+        # day (the daily summary), not an invest day gone wrong — it was sent as 投入日提醒 after 14:15
+        if decision.kind == "rebalance":
+            return service.send(f"plan:{today}", "今天的委託", plan_advice_text(decision, public_url))
+        if decision.kind == "idle":
+            return (service.send(f"daily:{today}", "今日不需操作", idle_text(decision, today, public_url))
+                    if container.settings.line_daily_summary else None)
+        if decision.kind == "missing_data" and local_now.time() >= clock(14, 15):
+            return service.send(f"plan-problem:{today}", "今天沒有委託可列", plan_problem_text(decision, public_url))
+        return None
     if decision.kind in {"invest", "rebalance"}:
         if missed is not None:  # once per missed invest day, not every session until a buy is reported
             return service.send(f"plan-catch-up:{missed}", "補買提醒", plan_advice_text(decision, public_url))
@@ -410,6 +421,13 @@ def record_forward_simulation(container: "Container", now: datetime | None = Non
                 shared_record(research, "forward", began)
         except Exception:
             logger.exception("Stock-rule forward simulation failed")
+        try:                                       # 2026-12-11: the month's list with the moneys just recorded
+            from quant_platform.research import rolling
+            from quant_platform.research.stock_forward import StockForwardTracker
+
+            logger.info("Month list restated: %s", rolling.restate(research, StockForwardTracker(research).summary()))
+        except Exception:
+            logger.exception("Month list: restating the moneys failed")
         try:                                       # 2026-10-27: what changed after the 13:50 table the orders read
             import json as _json
 

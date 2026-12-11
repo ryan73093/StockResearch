@@ -188,7 +188,8 @@ def _day_label(day) -> str:
 
 
 def plan_advice_text(decision, public_url: str = "") -> str:
-    kind = "補買" if getattr(decision, "missed_day", None) else "投入日"
+    kind = "補買" if getattr(decision, "missed_day", None) else (
+        "照規則的委託" if getattr(decision, "every_session", False) else "投入日")
     lines = [f"【交易研究分析平台】{_day_label(decision.invest_day)} {kind}", decision.headline]
     for order in decision.orders:
         side = "買進" if order.side == "BUY" else "賣出"
@@ -207,7 +208,9 @@ def plan_advice_text(decision, public_url: str = "") -> str:
 
 def idle_text(decision, today, public_url: str = "") -> str:
     lines = [f"【交易研究分析平台】{_day_label(today)} 今天不需操作"]
-    if decision.invest_day:
+    if getattr(decision, "every_session", False):      # 2026-12-11: a plan following a rule has no invest day
+        lines.append(f"下一個交易日 13:50 以後再算・{decision.strategy}")
+    elif decision.invest_day:
         lines.append(f"下次投入日 {_day_label(decision.invest_day)}・{decision.strategy}")
     lines += decision.reasons[:1]
     if public_url:
@@ -216,7 +219,8 @@ def idle_text(decision, today, public_url: str = "") -> str:
 
 
 def plan_problem_text(decision, public_url: str = "") -> str:
-    lines = [f"【交易研究分析平台】{_day_label(decision.invest_day)} 投入日：{decision.headline}"]
+    what = "" if getattr(decision, "every_session", False) else " 投入日"
+    lines = [f"【交易研究分析平台】{_day_label(decision.invest_day)}{what}：{decision.headline}"]
     lines += [f"・{reason}" for reason in decision.reasons[:3]]
     lines.append("請到網站確認；盤後零股收單到 14:30。")
     if public_url:

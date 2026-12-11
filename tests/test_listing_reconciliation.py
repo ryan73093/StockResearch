@@ -88,6 +88,28 @@ def test_delisted_equity_is_retired_and_its_universe_interval_closed(tmp_path):
     assert history and all(item.valid_to == date(2026, 9, 3) for item in history)
 
 
+def test_the_last_trade_is_read_from_the_research_prices_not_the_frozen_bars(tmp_path):
+    """2026-12-11: SQLite's Taiwan bars stop at 2026-10-06, so every stock had "not traded for three sessions" and a stock
+    missing from one roster download would have been retired although it traded that day."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from quant_platform.research.prices import FallbackPrices, ResearchPrices
+
+    container, universe, bars = _setup(tmp_path, {"6999.TW": date(2026, 9, 11), "2867.TW": date(2026, 9, 11)})
+    folder = tmp_path / "history" / "stocks" / "twse"
+    folder.mkdir(parents=True)
+    rows = [(date(2026, 9, 11), "2867", 1000), (date(2026, 9, 11), "6999", 1000), (date(2026, 9, 29), "6999", 500)]
+    pq.write_table(pa.table({"date": [row[0] for row in rows], "code": [row[1] for row in rows],
+                             "open": [10.0] * 3, "close": [10.0] * 3, "volume": [row[2] for row in rows]}),
+                   folder / "2026.parquet")
+    prices = FallbackPrices(ResearchPrices(tmp_path / "history"), bars)
+    assert _service(universe, bars, ["2330.TW"], tmp_path, maximum_retirements=0).run(NOW).reasons.keys() == {"6999.TW", "2867.TW"}
+    result = _service(universe, prices, ["2330.TW"], tmp_path).run(NOW)
+    assert result.deactivated == ("2867.TW",) and universe.get("6999.TW").active is True
+    assert isinstance(container.daily_research_pipeline._listing_reconciliation._bars, FallbackPrices)   # as it is wired
+
+
 def test_recently_traded_equity_missing_from_roster_is_kept(tmp_path):
     _, universe, bars = _setup(tmp_path, {"6999.TW": date(2026, 9, 29)})
 

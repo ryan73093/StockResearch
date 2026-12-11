@@ -59,6 +59,7 @@ class PlanDecision:
     budget: float = 0.0
     data_time: str = ""
     missed_day: date | None = None  # the invest session this catch-up advice makes up for
+    every_session: bool = False     # 2026-12-11: the plan follows a rule — any session may have orders, none is "the invest day"
 
 
 def clamped_date(year: int, month: int, day: int) -> date:
@@ -108,7 +109,7 @@ class PlanDecisionService:
 
         today = now.date()
         calendar = self._calendar_store.calendar("TW")
-        base = {"plan_version": plan.version, "strategy": spec.name}
+        base = {"plan_version": plan.version, "strategy": spec.name, "every_session": True}
         if not calendar.is_trading_day(today):
             return PlanDecision("idle", "今天休市，不需操作", invest_day=calendar.next_trading_day(today),
                                 reasons=["這個規則每個交易日 13:50 的盤後單出來後才列委託。"], **base)
@@ -116,7 +117,8 @@ class PlanDecisionService:
         costs = self._fixed_costs or broker.cost_model()
         account = self._account.overview(include_shadow=False)
         held = {str(item.symbol).split(".")[0]: int(item.shares) for item in account.holdings if item.shares > 0}
-        found = plan_rules.today(self._research_dir, spec.rule_hash, float(account.cash), held, today, costs)
+        found = plan_rules.today(self._research_dir, spec.rule_hash, float(account.cash), held, today, costs,
+                                 previous=calendar.previous_trading_day(today, inclusive=False))
         if found["state"] == "waiting":
             late = now.time() >= time(14, 30)
             return PlanDecision(
@@ -128,6 +130,9 @@ class PlanDecisionService:
         if found["state"] == "no_account":
             return PlanDecision("missing_data", "今天的盤後單裡沒有這個規則的前向帳戶，沒有委託可列", invest_day=today,
                                 reasons=["規則不在這個月的名單上時不會有前向帳戶；到「判定清單」看它現在的狀態。"], **base)
+        if found["state"] == "blocked":
+            return PlanDecision("missing_data", "今天的資料有問題，先不列委託", invest_day=today, reasons=[
+                *found["reasons"], "你現有的持股先不用動；資料補好以後重新整理，就會照規則列出來。"], **base)
         result = found["result"]
         if not result["ok"]:
             return PlanDecision("missing_data", f"{result.get('reason') or '算不出委託'}", invest_day=today,
