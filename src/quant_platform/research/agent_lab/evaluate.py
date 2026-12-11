@@ -60,6 +60,22 @@ def block_interval(differences: np.ndarray, block: int = BLOCK, resamples: int =
     return float(np.percentile(totals, 5)), float(np.percentile(totals, 95))
 
 
+def judged(row: dict, live: int) -> str:
+    """The grade written before the designs started (three steps against the comparison and 0050), and which of the two
+    leads are no larger than chance: 2026-12-11 measured that sixty sessions only tell a lead over 0050 of about 17 to 33
+    points from zero, and twenty stocks drawn at random are ahead of it in 40% of such stretches — a 好 alone says little."""
+    if live < SESSIONS_TO_JUDGE:
+        return f"觀察中（{live}／{SESSIONS_TO_JUDGE} 個交易日）"
+    both = row["counted_ahead_of_0050"] >= 0 and row["sold_ahead_of_0050"] >= 0
+    versus = row.get("versus")
+    ahead = versus is None or (versus["counted"] >= 0 and versus["sold"] >= 0)
+    grade = ("好：兩種錢都不輸比較對象，也不輸 0050" if both and ahead else
+             "有用但不夠：贏比較對象、輸 0050" if ahead else "沒用：輸比較對象")
+    unsure = [name for name, found in (("0050", row.get("against_0050")), ("比較對象", versus))
+              if found and found.get("interval") and found["interval"][0] <= 0 <= found["interval"][1]]
+    return grade + (f"（和{'、'.join(unsure)}的差距落在運氣範圍內，分不出來）" if unsure else "")
+
+
 def behaviour(made: list[dict]) -> dict[str, object]:
     holds = [list((item.get("llm") or {}).get("hold") or []) for item in made]
     bought = [len(set(after) - set(before)) for before, after in zip(holds[:-1], holds[1:])]
@@ -251,6 +267,8 @@ def board(base: str | Path, research: str | Path, run: str | None = None, broker
         units = np.array(unit_values(result.values, result.flows))
         units_of[key] = units
         moves = units[1:] / units[:-1] - 1
+        row["against_0050"] = {"daily_difference_sum": round(float((moves - bench_moves).sum()), 4),
+                               "interval": block_interval(moves - bench_moves)}
         drawdown, _peak, _trough = max_drawdown(list(units))
         bench_drawdown, _p, _t = max_drawdown(list(bench_units))
         beta = None
@@ -290,14 +308,8 @@ def board(base: str | Path, research: str | Path, run: str | None = None, broker
             continue
         if run:
             row["verdict"] = "補做，不判定"
-        elif live < SESSIONS_TO_JUDGE:
-            row["verdict"] = f"觀察中（{live}／{SESSIONS_TO_JUDGE} 個交易日）"
         else:
-            both = row["counted_ahead_of_0050"] >= 0 and row["sold_ahead_of_0050"] >= 0
-            versus = row.get("versus")
-            ahead = versus is None or (versus["counted"] >= 0 and versus["sold"] >= 0)
-            row["verdict"] = ("好：兩種錢都不輸比較對象，也不輸 0050" if both and ahead else
-                              "有用但不夠：贏比較對象、輸 0050" if ahead else "沒用：輸比較對象")
+            row["verdict"] = judged(row, live)
     output["rows"] = list(rows.values())
     if not run and wave == 1:
         output["later"] = [board(base, research, None, broker, (data, fp), now, through, number)

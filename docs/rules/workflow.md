@@ -25,6 +25,7 @@
 | 架構與流程圖 | `docs/system_architecture.md` |
 | 當前工作包、等使用者決定、下一步 | `docs/development_handoff.md` |
 | 研究的現行結論、判定準則、結果紀錄 | `docs/research/conclusions.md`、`docs/research/criteria.md`、`docs/research/results.md` |
+| 一個課題的完整研究報告（檔名帶日期，寫完不改，不是規則） | `docs/research/` |
 | 每輪交付、證據、commit | `DEVELOPMENT_HISTORY.md`（最新在最上方） |
 
 ## 文件怎麼寫（D-065）

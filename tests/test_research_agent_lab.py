@@ -208,6 +208,19 @@ def test_block_resampling_brackets_a_steady_difference_and_needs_enough_days():
     assert low < 0 < high
 
 
+def test_the_grade_is_the_one_written_first_and_says_when_a_lead_is_no_larger_than_chance():
+    row = {"counted_ahead_of_0050": 100, "sold_ahead_of_0050": 200, "versus": {"counted": 1, "sold": 1, "interval": (0.01, 0.05)},
+           "against_0050": {"interval": (-0.10, 0.20)}}
+    assert evaluate.judged(row, 13) == "觀察中（13／60 個交易日）"
+    assert evaluate.judged(row, 60).startswith("好：") and "和0050的差距落在運氣範圍內" in evaluate.judged(row, 60)
+    clear = row | {"against_0050": {"interval": (0.02, 0.20)}}
+    assert evaluate.judged(clear, 60) == "好：兩種錢都不輸比較對象，也不輸 0050"
+    behind = clear | {"sold_ahead_of_0050": -1}
+    assert evaluate.judged(behind, 60) == "有用但不夠：贏比較對象、輸 0050"
+    lost = row | {"versus": {"counted": -1, "sold": 1, "interval": (-0.05, 0.05)}}
+    assert evaluate.judged(lost, 60) == "沒用：輸比較對象（和0050、比較對象的差距落在運氣範圍內，分不出來）"
+
+
 def test_behaviour_counts_fallbacks_holdings_and_new_buys():
     made = [{"llm": {"hold": ["1", "2"], "trace": [{}, {}], "cost_usd": 0.01}},
             {"llm": {"hold": ["1", "3"], "trace": [{}], "cost_usd": 0.02}},

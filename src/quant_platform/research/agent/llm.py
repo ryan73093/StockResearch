@@ -24,7 +24,7 @@ import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib import error, request
 from zoneinfo import ZoneInfo
@@ -47,6 +47,12 @@ CLAUDE_BASE_URL = "https://api.anthropic.com"     # Anthropic itself: not used u
 AI_PLATFORM_URL = "http://127.0.0.1:5010"
 CLAUDE_MAX_TOKENS = 16_000        # its thinking counts toward the cap (Claude Haiku 5.5 thinks by default)
 CLAUDE_RETRIES = 2                # the SDK's own retries of 408/409/429/5xx and dropped connections
+# 2026-12-11: on 11/30 every design that calls a model kept the day before — the replays and the AI researcher had used the
+# month's US$5 total by 11/28, and a forward decision not made that day cannot be made up. Work that can wait a few days
+# (``CAN_WAIT``) stops while what the daily decisions and the news scoring need to the month's end is still there:
+# DAILY_USD a weekday (measured 11/23-12/10: US$0.13 on average; build/agent_report_numbers.py).
+CAN_WAIT = ("agent_lab_replay", "research_round", "research_daily_round")
+DAILY_USD = 0.13
 CLAUDE_EFFORT = "medium"          # Claude Haiku 5.5's default effort, sent explicitly
 
 
@@ -152,6 +158,16 @@ def call_cost(model: str, usage: object) -> float | None:
     )
 
 
+def held_for_daily(now: datetime) -> float:
+    """US$ the daily decisions and the news scoring still need this month: DAILY_USD for each weekday from today on."""
+    day, count = now.astimezone(TAIPEI).date(), 0
+    month = day.month
+    while day.month == month:
+        count += day.weekday() < 5
+        day += timedelta(days=1)
+    return round(count * DAILY_USD, 4)
+
+
 @dataclass(frozen=True)
 class UsageLedger:
     """Append-only JSONL of model calls (instance/research/agent/usage.jsonl)."""
@@ -240,6 +256,13 @@ class ResponsesClient:
             raise BudgetExceeded(
                 f"本月 LLM 總預算 US${self._total:.2f} 已用完（已用 US${status['total_spent_usd']:.4f}），停止呼叫"
             )
+        if self._total is not None and set(self._operations or ()) & set(CAN_WAIT):
+            held = held_for_daily(self._clock())
+            if status["total_spent_usd"] + held >= self._total:
+                raise BudgetExceeded(
+                    f"本月 LLM 總預算 US${self._total:.2f} 已用 US${status['total_spent_usd']:.4f}，剩下的留給到月底每天的前向決定"
+                    f"與新聞評分（US${held:.2f}），{self._label}下個月再跑"
+                )
 
     def _record(self, operation: str, context: str, outcome: str, started: float, usage: dict) -> None:
         """Every call, failed or not, with the price in force (no prompt, key or reply)."""

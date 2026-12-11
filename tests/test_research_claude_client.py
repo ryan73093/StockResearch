@@ -12,6 +12,8 @@ from quant_platform.config.settings import Settings
 from quant_platform.research.agent.llm import (
     AI_PLATFORM_URL,
     CLAUDE_MAX_TOKENS,
+    CAN_WAIT,
+    DAILY_USD,
     BudgetExceeded,
     ClaudeClient,
     LLMError,
@@ -22,6 +24,7 @@ from quant_platform.research.agent.llm import (
     base_url_for,
     json_object,
     key_configured,
+    held_for_daily,
     model_client,
 )
 
@@ -119,6 +122,27 @@ def test_the_budget_stops_a_call_before_anything_is_sent(tmp_path):
     with pytest.raises(BudgetExceeded):                   # the US$5 total counts every provider's calls
         claude(tmp_path, create, budget=9.0, operations=("knowledge",), total_budget_usd=1.0).json_call("i", "u", "knowledge")
     assert create.bodies == []
+
+
+def test_work_that_can_wait_leaves_the_month_what_the_daily_decisions_need(tmp_path):
+    """2026-11-30: the replays and the researcher had used the US$5 total and no design could decide that day."""
+    held = held_for_daily(NOW)                             # Friday 11/20: seven weekdays to the month's end, today included
+    assert held == pytest.approx(7 * DAILY_USD)
+    UsageLedger(tmp_path / "agent" / "usage.jsonl").record(
+        {"month": "2026-11", "operation": "news_events", "cost_usd": 5.0 - held})
+    stopped = FakeCreate()
+    for operation in CAN_WAIT:
+        with pytest.raises(BudgetExceeded, match="前向決定"):
+            claude(tmp_path, stopped, budget=9.0, operations=(operation,), total_budget_usd=5.0).json_call("i", "u", operation)
+    assert stopped.bodies == []
+    for operation in ("agent_lab", "llm_agent", "news_events", "knowledge"):
+        claude(tmp_path, FakeCreate(reply('{"a": 1}')), budget=9.0, operations=(operation,),
+               total_budget_usd=5.0).json_call("i", "u", operation)
+
+
+def test_the_last_weekday_of_a_month_holds_one_day():
+    assert held_for_daily(datetime(2026, 11, 30, 7, 40, tzinfo=UTC)) == pytest.approx(DAILY_USD)
+    assert held_for_daily(datetime(2026, 10, 31, 7, 40, tzinfo=UTC)) == 0      # a Saturday, nothing left to decide
 
 
 def _response(status, message):
