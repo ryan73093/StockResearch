@@ -20,6 +20,7 @@ Forward results are observations; they do not pick rules.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from datetime import date, datetime, timedelta
@@ -297,6 +298,9 @@ class ForwardLock:
             self._held = False
 
 
+ALL_FAIL = 50          # ``_record``: this many accounts failed and none recorded: the run stops with the error
+
+
 class StockForwardTracker:
     def __init__(self, research_dir: str | Path, costs: CostModel | None = None, min_quotes: int = 100,
                  experiments: bool = True) -> None:
@@ -405,7 +409,9 @@ class StockForwardTracker:
         for rule_hash, (rule, reason) in target.items():
             if rule_hash in by_hash:
                 continue
-            added.append({"rule_hash": rule_hash, "name": rule.name, "rule": rule.model_dump(mode="json"),
+            added.append({"rule_hash": rule_hash, "name": rule.name, "rule": rule.canonical(),
+                          # 2026-12-11: the settings the rule does not use are left out (they were kept as their
+                          # defaults): a setting newer than the installed program made 3,247 rules unreadable to it
                           "kind": "blend" if isinstance(rule, BlendRule) else "daily", "plan": "seed", "initial": SEED_CAPITAL, "monthly": SEED_MONTHLY,
                           "since": fixed.get(rule_hash) or start, "added": today.isoformat(), "reason": reason,
                           "added_at": moment})
@@ -681,6 +687,8 @@ class StockForwardTracker:
         from quant_platform.research.decisions import rankings as kept_rankings
         from quant_platform.research.decisions import sizing as kept_sizing
 
+        self.failures: list[tuple[str, str]] = []           # (rule hash, error): the accounts this run could not record
+        first_error: Exception | None = None
         if not freeze:
             self.sync(today)
         items = [item for item in self.tracked() if date.fromisoformat(item["since"]) <= today and not item.get("stopped")]
@@ -724,74 +732,89 @@ class StockForwardTracker:
             days = todo[item["rule_hash"]]
             if not days:
                 continue
-            # R6: a daily rule on listed plus TPEx stocks reads both; every other rule the TWSE data
-            universe = (item.get("rule") or {}).get("universe", "twse") if item.get("kind") == "daily" else "twse"
-            if universe not in loaded:
-                universe_data = twse_data if universe == "twse" else load_stock_data(self._history, first_year, today.year,
-                                                                                       universe=universe)
-                loaded[universe] = [universe_data, Panel(universe_data),
-                                    stock_fingerprint(self._history, first_year, today.year, universe=universe), None]
-            data, panel, fingerprint, factor_panel = loaded[universe]
-            start, last = date.fromisoformat(item["since"]), days[-1]
-            ledger: list[dict[str, object]] = []
-            snapshots: dict = {}
-            plan = plan_of(item, list(data.sessions))
-            if item.get("kind") in ("daily", "blend", "meta-ai"):
-                from quant_platform.research.blend import BlendAccount, BlendRule
-                from quant_platform.research.daily import (
-                    DailyRule,
-                    ChipStore,
-                    FactorPanel,
-                    Industries,
-                    load_industries,
-                    market_closes,
-                    simulate_daily,
-                )
+            # 2026-12-11: one rule registered by a newer program than the installed one could not be read, and no account
+            # of 8,532 was recorded that day — it is left out and named, the others go on (as the 13:50 run does)
+            try:
+                # R6: a daily rule on listed plus TPEx stocks reads both; every other rule the TWSE data
+                universe = (item.get("rule") or {}).get("universe", "twse") if item.get("kind") == "daily" else "twse"
+                if universe not in loaded:
+                    universe_data = twse_data if universe == "twse" else load_stock_data(self._history, first_year, today.year,
+                                                                                           universe=universe)
+                    loaded[universe] = [universe_data, Panel(universe_data),
+                                        stock_fingerprint(self._history, first_year, today.year, universe=universe), None]
+                data, panel, fingerprint, factor_panel = loaded[universe]
+                start, last = date.fromisoformat(item["since"]), days[-1]
+                ledger: list[dict[str, object]] = []
+                snapshots: dict = {}
+                plan = plan_of(item, list(data.sessions))
+                if item.get("kind") in ("daily", "blend", "meta-ai"):
+                    from quant_platform.research.blend import BlendAccount, BlendRule
+                    from quant_platform.research.daily import (
+                        DailyRule,
+                        ChipStore,
+                        FactorPanel,
+                        Industries,
+                        load_industries,
+                        market_closes,
+                        simulate_daily,
+                    )
 
-                from quant_platform.research.model import models_root
+                    from quant_platform.research.model import models_root
 
-                factor_panel = factor_panel or FactorPanel(
-                    panel, Industries(load_industries(self._history)),
-                    ChipStore(self._history, panel.sessions, panel.symbols, panel.close),
-                    market_closes(self._history, panel.sessions), models_root(self._history))
-                if getattr(factor_panel, "_memo", None) is None:
-                    factor_panel._memo = {}      # 2026-10-29 (daily.remember): shadows and sleeves shared
-                loaded[universe][3] = factor_panel
-                if item.get("kind") == "meta-ai":
-                    rule = SimpleNamespace(rule_hash=item["rule_hash"], name=item["name"])
-                    run = self.meta_run(data, factor_panel, start, last, plan, ledger, snapshots)
-                elif item.get("kind") == "blend":
-                    rule = BlendRule.model_validate(item["rule"])
-                    run = BlendAccount(data, factor_panel, rule, self._costs, start, last, store=store,
-                                       name=decision_key(item["rule_hash"], start), through=last).run(
-                        start, last, plan, ledger=ledger, snapshots=snapshots)
+                    factor_panel = factor_panel or FactorPanel(
+                        panel, Industries(load_industries(self._history)),
+                        ChipStore(self._history, panel.sessions, panel.symbols, panel.close),
+                        market_closes(self._history, panel.sessions), models_root(self._history))
+                    if getattr(factor_panel, "_memo", None) is None:
+                        factor_panel._memo = {}      # 2026-10-29 (daily.remember): shadows and sleeves shared
+                    loaded[universe][3] = factor_panel
+                    if item.get("kind") == "meta-ai":
+                        rule = SimpleNamespace(rule_hash=item["rule_hash"], name=item["name"])
+                        run = self.meta_run(data, factor_panel, start, last, plan, ledger, snapshots)
+                    elif item.get("kind") == "blend":
+                        rule = BlendRule.model_validate(item["rule"])
+                        run = BlendAccount(data, factor_panel, rule, self._costs, start, last, store=store,
+                                           name=decision_key(item["rule_hash"], start), through=last).run(
+                            start, last, plan, ledger=ledger, snapshots=snapshots)
+                    else:
+                        rule = DailyRule.model_validate(item["rule"])
+                        ranks = kept_rankings(factor_panel, rule, start, last, store, decision_key(item["rule_hash"], start), last)
+                        # 2026-11-17: the sizes of the days recorded are taken as they were (decisions.sizing)
+                        weights, parked, exposure = kept_sizing(data, factor_panel, rule, self._costs, ranks, start, store,
+                                                                decision_key(item["rule_hash"], start), last)
+                        run = simulate_daily(data, rule, self._costs, start, last, ranks, plan, ledger=ledger,
+                                             snapshots=snapshots, weights=weights, parked=parked, exposure=exposure)
+                    benchmark = simulate_daily(data, None, self._costs, start, last, plan=plan)
                 else:
-                    rule = DailyRule.model_validate(item["rule"])
-                    ranks = kept_rankings(factor_panel, rule, start, last, store, decision_key(item["rule_hash"], start), last)
-                    # 2026-11-17: the sizes of the days recorded are taken as they were (decisions.sizing)
-                    weights, parked, exposure = kept_sizing(data, factor_panel, rule, self._costs, ranks, start, store,
-                                                            decision_key(item["rule_hash"], start), last)
-                    run = simulate_daily(data, rule, self._costs, start, last, ranks, plan, ledger=ledger,
-                                         snapshots=snapshots, weights=weights, parked=parked, exposure=exposure)
-                benchmark = simulate_daily(data, None, self._costs, start, last, plan=plan)
-            else:
-                rule = StockRule.model_validate(item["rule"])
-                run = simulate(data, rule_variant(rule), self._costs, start, last, rankings(panel, rule, start, last),
-                               plan, ledger=ledger, snapshots=snapshots)
-                benchmark = simulate(data, None, self._costs, start, last, plan=plan)
-            if freeze:
-                _cash, units = snapshots[last]
-                replayed_units = {symbol.split(".")[0]: round(count, 6) for symbol, count in units.items() if count > 1e-9}
-                logged = {row["code"]: row["units"] for row in latest[item["rule_hash"]]["holdings"] if row["units"] > 1e-9}
-                if replayed_units != logged:
-                    differences.append({"rule_hash": item["rule_hash"], "name": item["name"], "date": last.isoformat(),
-                                        "recorded": logged, "replayed": replayed_units})
-                continue
-            values, benchmark_values = dict(zip(run.days, run.values)), dict(zip(benchmark.days, benchmark.values))
-            replayed = _replay_check(earlier, rule.rule_hash, values)
-            for day in days:
-                written.append(self._day_record(rule, start, day, data, names, ledger, snapshots, values[day],
-                                                benchmark_values[day], run, replayed, fingerprint, moment))
+                    rule = StockRule.model_validate(item["rule"])
+                    run = simulate(data, rule_variant(rule), self._costs, start, last, rankings(panel, rule, start, last),
+                                   plan, ledger=ledger, snapshots=snapshots)
+                    benchmark = simulate(data, None, self._costs, start, last, plan=plan)
+                if freeze:
+                    _cash, units = snapshots[last]
+                    replayed_units = {symbol.split(".")[0]: round(count, 6) for symbol, count in units.items() if count > 1e-9}
+                    logged = {row["code"]: row["units"] for row in latest[item["rule_hash"]]["holdings"] if row["units"] > 1e-9}
+                    if replayed_units != logged:
+                        differences.append({"rule_hash": item["rule_hash"], "name": item["name"], "date": last.isoformat(),
+                                            "recorded": logged, "replayed": replayed_units})
+                    continue
+                values, benchmark_values = dict(zip(run.days, run.values)), dict(zip(benchmark.days, benchmark.values))
+                replayed = _replay_check(earlier, rule.rule_hash, values)
+                for day in days:
+                    written.append(self._day_record(rule, start, day, data, names, ledger, snapshots, values[day],
+                                                    benchmark_values[day], run, replayed, fingerprint, moment))
+            except MemoryError:
+                raise
+            except Exception as error:
+                if freeze:
+                    raise
+                first_error = first_error or error
+                self.failures.append((item["rule_hash"], f"{type(error).__name__}: {str(error)[:200]}"))
+                if not written and len(self.failures) >= ALL_FAIL:        # not a rule's fault: the data, the engine
+                    raise
+        if self.failures:
+            logging.getLogger(__name__).error("Forward: %s of %s accounts could not be recorded; the first: %s",
+                                              len(self.failures), len(items), self.failures[0], exc_info=first_error)
         if written:
             self._folder.mkdir(parents=True, exist_ok=True)
             with self.log_path.open("a", encoding="utf-8") as handle:

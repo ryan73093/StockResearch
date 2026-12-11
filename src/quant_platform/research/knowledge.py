@@ -713,6 +713,9 @@ def unrecorded(root: str | Path, research: str | Path, since: str = RECORDED_FRO
         return []
     pipelines = experiment_pipelines(script.read_text(encoding="utf-8-sig"))
     written = "".join(_text(root, name) for name in (*RESEARCH_DOCS, "history"))
+    # 2026-12-11: the documents cut short on 12/10 and 12/11 left their full text there (D-065)
+    for path in sorted((root / "docs" / "archive").glob("research-*.md")):
+        written += path.read_text(encoding="utf-8", errors="replace")
     missing = []
     for path in sorted((research / "pipelines").glob("*.json")) if (research / "pipelines").is_dir() else []:
         try:

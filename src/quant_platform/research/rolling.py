@@ -310,7 +310,7 @@ def opening(payload: dict | None) -> list[dict]:
             rule = parse_spec(row["spec"])
         except (KeyError, ValueError, TypeError):
             continue
-        items.append({"rule_hash": rule.rule_hash, "rule": rule.model_dump(mode="json"),
+        items.append({"rule_hash": rule.rule_hash, "rule": rule.canonical(),
                       "kind": "blend" if isinstance(rule, BlendRule) else "daily"})
     return items
 

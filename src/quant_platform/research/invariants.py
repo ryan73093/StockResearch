@@ -333,6 +333,9 @@ def run(research: str | Path, today: date, backups: Path | None = None,
     due = due_session(research, today, now)
     checks.append(_check("前向紀錄記到最近的交易日", "需求 §8：每個交易日 15:30 記錄",
                          latest is not None and latest >= due.isoformat(), f"應記到 {due}；最新紀錄 {latest or '沒有'}"))
+    # 2026-12-11: that line passes on one account's record; 3,357 of the day's 8,346 had no orders at 13:50 and nothing said so
+    checks.append(unrecorded_accounts(live, records, due))
+    checks.append(after_close_orders(research, due))
     closes = _sessions(research)
     checks.append(_check("研究資料的收盤價更新到最近的交易日", "需求 §8：每個交易日 15:15 補抓當天收盤",
                          bool(closes) and closes[-1] >= due, f"應更新到 {due}；最新 {closes[-1] if closes else '沒有'}"))
@@ -656,6 +659,34 @@ def run(research: str | Path, today: date, backups: Path | None = None,
 
 
 DOCS_CHECK = "文件守門：字數上限、交接檔三欄、定義只一處、決定編號、提到的檔案、路線圖與架構沒落後"
+
+
+def unrecorded_accounts(live: list[dict], records: list[dict], due: date) -> dict[str, object]:
+    """Every account followed has the record of the session due."""
+    held = {record["rule_hash"] for record in records if record["date"] == due.isoformat()}
+    missing = [item for item in live if str(item.get("since") or "") <= due.isoformat() and item["rule_hash"] not in held]
+    return _check("每個前向帳戶都記到最近的交易日", "需求 §8：每個交易日 15:30 記錄（2026-12-11：一個規則讀不懂，全部沒記到）",
+                  not missing, f"{due}：{len(live)} 個帳戶，沒有紀錄的 {len(missing)} 個"
+                  + (f"：{[str(item.get('name'))[:40] for item in missing[:2]]}" if missing else ""))
+
+
+ORDERS_BY = "14:20"          # the after-hours odd-lot orders close at 14:30: the last account's orders are on the page by then
+
+
+def after_close_orders(research: Path, due: date) -> dict[str, object]:
+    """The 13:50 run of the session due: written to the end by ORDERS_BY, and no account of it failed."""
+    from quant_platform.research.after_close import FOLDER
+
+    title, source = "13:50 的盤後單每個帳戶都算出來、14:20 前寫完", "需求 §8 盤後單；2026-12-11：3,357 個帳戶失敗，沒有一項檢查看得到"
+    try:
+        made = json.loads((research / FOLDER / f"{due.isoformat()}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return _check(title, source, False, f"{due} 的盤後單沒有寫出來")
+    failed = [row for row in made.get("rules") or [] if row.get("error")]
+    finished = str(made.get("finished_at") or "")
+    return _check(title, source, not failed and bool(finished) and finished[:10] == due.isoformat() and finished[11:16] <= ORDERS_BY,
+                  f"{due}：{made.get('total', 0)} 個帳戶，{finished[11:16] + ' 寫完' if finished else '沒有寫完'}，失敗 {len(failed)} 個"
+                  + (f"（第一個：{' '.join(str(failed[0]['error']).split())[:80]}）" if failed else ""))
 
 
 def docs_check(root: Path) -> dict[str, object]:
