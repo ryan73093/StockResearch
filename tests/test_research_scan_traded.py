@@ -153,3 +153,16 @@ def test_the_gate_is_read_from_the_daily_returns():
     assert found["ratio"][2] > 1 and found["three"][2] < 0.6
     money = grown(np.zeros((1, size)), 0, 25, days)
     assert money[0] == pytest.approx(300_000 + 2 * 10_000)                     # 6/5 and 7/6
+
+
+def test_a_month_that_has_only_begun_is_no_window():
+    from quant_platform.research.scan_traded import _months
+
+    days, day = [], date(2025, 1, 1)
+    while day <= date(2026, 11, 2):                                            # the arrays hold one session more
+        days += [day] if day.weekday() < 5 else []
+        day += timedelta(days=1)
+    spans = _months(days, 12, date(2025, 1, 1))
+    assert [(days[first], days[last]) for first, last in spans][0] == (date(2025, 1, 1), date(2025, 12, 31))
+    assert len(spans) == 11 and days[spans[-1][1]] == date(2026, 10, 30)
+    assert len(_months(days[:-1], 12, date(2025, 1, 1))) == 11

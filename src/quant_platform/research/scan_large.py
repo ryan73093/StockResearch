@@ -107,28 +107,39 @@ def _with_room(accounts, chunk, job=None):
     raise RuntimeError("unreachable")
 
 
+def trades_as_the_engine(out: Path) -> bool:
+    """Whether the search in ``out`` walks the account of ``scan_traded``: one begun before 2026-12-11 does not."""
+    path = Path(out) / "progress.json"
+    return not path.is_file() or json.loads(path.read_text(encoding="utf-8")).get("account") == "traded"
+
+
 def screen_stream(arrays_folder: Path, names: list[str], sizes: list[int], costs, out: Path, holds=HOLDS, job=None,
                   accounts=None, universes=UNIVERSES, required=None, weightings=WEIGHTINGS) -> dict[str, object]:
-    """Stage 1 over every candidate, block by block (see the module text); returns the progress record."""
+    """Stage 1 over every candidate, block by block (see the module text); returns the progress record. 2026-12-11: with
+    the arrays' market (``scan_traded``) the account trades as the engine trades and a candidate is kept when it passes
+    the platform's gate (``owner_gate``); a search begun before goes on as it began."""
     from quant_platform.research.scan import load_arrays, metrics, passes
+    from quant_platform.research.scan_traded import Accounts, load_market, owner_gate
 
     out.mkdir(parents=True, exist_ok=True)
     arrays = load_arrays(arrays_folder)
+    traded = trades_as_the_engine(out) and load_market(arrays_folder) is not None
     if accounts is None:
         from quant_platform.research.scan_gpu import Device
         from quant_platform.research.scan_gpu import accounts as gpu_accounts
 
         device = Device(arrays)
+        as_traded = Accounts(device, load_market(arrays_folder)) if traded else None
 
         def accounts(chunk):
-            return gpu_accounts(device, chunk, costs)
+            return as_traded(chunk, costs)[:2] if as_traded else gpu_accounts(device, chunk, costs)
     years = (arrays.days[-1] - arrays.days[0]).days / 365.25
     bench = arrays.bench
     path = out / "progress.json"
     progress = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {
         "version": VERSION, "names": names, "sizes": sizes, "holds": list(holds), "universes": list(universes),
         "weightings": list(weightings),
-        "required": list(required or ()), "total": total(names, sizes, holds, universes, required, weightings),
+        "account": "traded" if traded else "quick", "required": list(required or ()), "total": total(names, sizes, holds, universes, required, weightings),
         "screened": 0, "passed": 0, "next_block": 0, "started_at": datetime.now().isoformat(timespec="seconds")}
     universes = tuple(progress.get("universes") or UNIVERSES)      # a resumed run keeps its own
     required = progress.get("required") or None
@@ -142,9 +153,12 @@ def screen_stream(arrays_folder: Path, names: list[str], sizes: list[int], costs
         returns, entries = _with_room(accounts, chunk, job)
         excess = (returns - bench[None, : returns.shape[1]]).astype(np.float16)
         kept, sampled, lines = [], [], []
+        judged = owner_gate(returns, bench, arrays.days) if traded else None
         for offset, (item, row_returns, row_entries) in enumerate(zip(chunk, returns, entries, strict=True)):
             row = {**item, **metrics(row_returns, bench, years, int(row_entries))}
-            if passes(row):
+            if judged["passes"][offset] if judged else passes(row):
+                if judged:
+                    row.update({key: round(float(judged[key][offset]), 4) for key in ("ratio", "three", "one", "fall", "gap")})
                 kept.append(offset)
                 lines.append(json.dumps(row, ensure_ascii=False))
             if (index + offset) % SAMPLE_EVERY == 0:
@@ -189,6 +203,8 @@ def run(base: Path, research: Path, costs, sizes: list[int], holds=HOLDS, count:
     from quant_platform.research.scan import (
         DEV_END, earlier_finalists, effective_trials, finalists, load_arrays, passes, prepare, signals, to_rule,
     )
+    from quant_platform.research.scan_again import pick
+    from quant_platform.research.scan_traded import load_market, write_market
 
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     folder = Path(folder) if folder else research / "scans" / f"{VERSION}-{stamp}"
@@ -203,6 +219,7 @@ def run(base: Path, research: Path, costs, sizes: list[int], holds=HOLDS, count:
         arrays = load_arrays(folder / "arrays")
     else:
         arrays = prepare(data, fp, costs, folder / "arrays")
+        write_market(data, fp, arrays.days, folder / "arrays")
     started_with = folder / "progress.json"
     if started_with.is_file():
         begun = json.loads(started_with.read_text(encoding="utf-8"))
@@ -219,10 +236,15 @@ def run(base: Path, research: Path, costs, sizes: list[int], holds=HOLDS, count:
                              weightings=weightings)
     rows = [json.loads(line) for path in sorted(folder.glob("screen-s*.jsonl"))
             for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    seeds = earlier_finalists(research)
-    if distinct:
-        rows = steadiest_per_set(rows)
-    chosen = finalists(arrays, rows, costs, count, pool=pool, seeds=seeds, stable=True)
+    traded = progress.get("account") == "traded"
+    if traded:                                # 2026-12-11: ranked by the money from 2020-10, the weekly ones by five weekdays
+        chosen, _skipped, earlier = pick(research, arrays, load_market(folder / "arrays"), costs, rows, count=count, job=job)
+    else:
+        seeds = earlier_finalists(research)
+        earlier = len(seeds)
+        if distinct:
+            rows = steadiest_per_set(rows)
+        chosen = finalists(arrays, rows, costs, count, pool=pool, seeds=seeds, stable=True)
     earlier_summary = folder / "summary.json"
     if earlier_summary.is_file():           # 2026-11-20: stage 2 again on a finished search — the first one kept
         kept_stamp = json.loads(earlier_summary.read_text(encoding="utf-8")).get("stamp", "earlier")
@@ -245,12 +267,12 @@ def run(base: Path, research: Path, costs, sizes: list[int], holds=HOLDS, count:
                                    base, registry, research / "reports", costs, data, fp, fingerprint, cache, stamp,
                                    f"大規模搜尋 {folder.name}（減碼一半版本）", job)
     summary = {"version": VERSION, "stamp": stamp, "development": [str(arrays.days[0]), str(DEV_END)],
-               "stage2": {"pool": pool, "distinct_sets": distinct, "rows": len(rows), "earlier": len(seeds),
+               "stage2": {"pool": pool, "distinct_sets": distinct, "rows": len(rows), "earlier": earlier, "account": progress.get("account", "quick"),
                           "pool_ran_out": len(chosen) < count},
                "signals": names, "sizes": sizes, "holds": list(holds), "universes": list(progress.get("universes") or universes),
                "candidates": progress["screened"],
-               "passed_screen": sum(passes(row) for row in rows), "effective_trials": effective,
-               "earlier_finalists": len(seeds), "finalists": len(chosen),
+               "passed_screen": len(rows) if traded else sum(passes(row) for row in rows), "effective_trials": effective,
+               "earlier_finalists": earlier, "finalists": len(chosen),
                "minutes": round((time.time() - started) / 60, 1), "results": results,
                "tiers": dict(Counter(item["tier"] for item in results)),
                "holds_of_passed": dict(Counter(row.get("hold") for row in rows)), "half_twins": twins}

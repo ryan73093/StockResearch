@@ -90,3 +90,34 @@ def test_a_block_waits_for_the_gpu_memory_and_other_errors_still_stop(monkeypatc
         raise ValueError("shape mismatch")
     with pytest.raises(ValueError):
         scan_large._with_room(broken, ["c"])
+
+
+def test_a_new_search_walks_the_account_that_trades_as_the_engine(monkeypatch, tmp_path):
+    """2026-12-11: with the arrays' market a candidate is kept by the platform's gate; a search begun before goes on as
+    it began."""
+    from datetime import date, timedelta
+
+    from quant_platform.research import scan_traded
+
+    days = [day for day in (date(2019, 1, 1) + timedelta(days=index) for index in range(2860)) if day.weekday() < 5]
+    arrays = type("A", (), {"days": days, "bench": np.full(len(days), 0.0004)})()
+    monkeypatch.setattr(scan, "load_arrays", lambda folder: arrays)
+    monkeypatch.setattr(scan_traded, "load_market", lambda folder: object())
+
+    def accounts(chunk):                              # s0 earns more than 0050 all along, s1 only before 2020-10
+        size = len(days) - 1
+        early = np.array([0.003 if day < date(2020, 10, 26) else 0.0001 for day in days[:size]])
+        return np.array([np.full(size, 0.0007) if "s0" in item["factors"] else early if "s1" in item["factors"]
+                         else np.zeros(size) for item in chunk]), np.full(len(chunk), 10)
+    done = scan_large.screen_stream(tmp_path, ["s0", "s1", "s2"], [1], costs=None, out=tmp_path / "new", accounts=accounts)
+    rows = [json.loads(line) for path in sorted((tmp_path / "new").glob("screen-s*.jsonl"))
+            for line in path.read_text(encoding="utf-8").splitlines()]
+    assert done["account"] == "traded" and len(rows) == done["passed"] == 24
+    assert all(row["factors"] == ["s0"] and row["ratio"] > 1 and row["excess"] > 0 for row in rows)
+    old = tmp_path / "old"
+    old.mkdir()
+    (old / "progress.json").write_text(json.dumps({**done, "account": "quick", "screened": 0, "passed": 0, "next_block": 0}), encoding="utf-8")
+    assert not scan_large.trades_as_the_engine(old) and scan_large.trades_as_the_engine(tmp_path / "none")
+    done = scan_large.screen_stream(tmp_path, ["s0", "s1", "s2"], [1], costs=None, out=old, accounts=accounts)
+    kept = [json.loads(line) for path in old.glob("screen-s*.jsonl") for line in path.read_text(encoding="utf-8").splitlines()]
+    assert kept and done["account"] == "quick" and all("ratio" not in row for row in kept)      # judged as it began

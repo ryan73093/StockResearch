@@ -350,7 +350,7 @@ def main() -> int:
                             "forward", "factors", "daily", "snapshot", "model", "rl", "exits", "execution", "rl-sleeves", "researcher", "news-events", "scan", "tech-rl", "rl-strategies", "diagnose", "scan-trials", "leakcheck",
                             "forward-board", "deep2-diagnose", "deep2-leakcheck", "exit2", "robustness", "retry-check", "hypotheses", "trade-audit", "tech-rl2", "factor-rl21", "block-rl3", "block-rl31", "block-rl32", "block-rl33", "block-rl34", "block-rl35", "meta-label", "scan-large", "llm-trader", "llm-agent", "pipeline-wait", "worst-rl", "free-rl4", "free-rl41", "rolling",
                             "window-weight", "decision-day", "intraday", "limits-check", "live-flow", "market-signals", "open-feasibility",
-                            "rl-select", "rl-select-slow", "rl-holdings-lists", "rl-holdings", "rl-spread", "rolling-vote", "limits-overrides", "knowledge", "govbank-events", "branches", "stress-train", "stress", "stress-protect", "stress-guards", "forward-audit", "volume-bias", "noise-check", "forward-forced", "rl-concentration", "rl-switch", "rl-execution", "forward-minutes", "reproduce-check", "screen-check", "scan-five", "scan-full", "scan-full-spread", "windows2020", "issues", "status"),
+                            "rl-select", "rl-select-slow", "rl-holdings-lists", "rl-holdings", "rl-spread", "rolling-vote", "limits-overrides", "knowledge", "govbank-events", "branches", "stress-train", "stress", "stress-protect", "stress-guards", "forward-audit", "volume-bias", "noise-check", "forward-forced", "rl-concentration", "rl-switch", "rl-execution", "forward-minutes", "reproduce-check", "screen-check", "scan-five", "scan-again", "scan-full", "scan-full-spread", "windows2020", "issues", "status"),
     )
     parser.add_argument("--date", help="forward：記錄哪一天（預設今天；補記的會標示為補記）")
     parser.add_argument("--full", action="store_true",
@@ -1904,6 +1904,18 @@ def main() -> int:
         with JobLog(RESEARCH).start("大搜尋的每週設定照五天平均重挑", "python -m quant_platform.research " + " ".join(sys.argv[1:])) as job:
             summary = scan_five.run(Path(args.base), RESEARCH, broker_costs(args.broker), job=job)
             job.payload["summary"] = f"走了 {summary['read']['walked']:,} 組、進引擎 {len(summary['results'])} 個：{summary['tiers']}"
+        print(json.dumps({key: value for key, value in summary.items() if key != "results"}, ensure_ascii=False), flush=True)
+        return 0
+    if args.command == "scan-again":             # 2026-12-11: what the large searches kept, traded as the engine trades
+        from quant_platform.research import scan_again
+        from quant_platform.research.jobs import JobLog
+
+        unfinished = [path for path in sorted((RESEARCH / "scans").glob(f"{scan_again.VERSION}-*")) if not (path / "summary.json").is_file()]
+        with JobLog(RESEARCH).start("大搜尋留下的設定照引擎成交重排", "python -m quant_platform.research " + " ".join(sys.argv[1:])) as job:
+            summary = scan_again.run(Path(args.base), RESEARCH, broker_costs(args.broker), unfinished[-1] if unfinished else None,
+                                     job=job)                  # a stopped run goes on with its folder
+            job.payload["summary"] = (f"走了 {summary['settings']:,} 組、過門檻 {summary['passed']:,}、進引擎 {summary['finalists']} 個、"
+                                      f"引擎過門檻 {summary['passing']} 個")
         print(json.dumps({key: value for key, value in summary.items() if key != "results"}, ensure_ascii=False), flush=True)
         return 0
     if args.command == "scan-large":

@@ -329,7 +329,7 @@ def _months(days: list[date], months: int, first: date) -> list[tuple[int, int]]
     while True:
         total = year * 12 + month - 1 + months
         start, stop = date(year, month, 1), date(total // 12, total % 12 + 1, 1)
-        if stop > date(days[-1].year + (days[-1].month == 12), days[-1].month % 12 + 1, 1):
+        if (stop - days[-1]).days > 5:                         # the window's last month is not whole
             return spans
         inside = [number for number, day in enumerate(days) if start <= day < stop]
         if inside and (days[inside[0]] - start).days < 15:
