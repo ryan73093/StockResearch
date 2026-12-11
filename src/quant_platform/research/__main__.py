@@ -349,7 +349,7 @@ def main() -> int:
         "command", choices=("baselines", "trial", "batch", "trials", "stats", "schema", "agent", "promote", "legacy", "stocks",
                             "forward", "factors", "daily", "snapshot", "model", "rl", "exits", "execution", "rl-sleeves", "researcher", "news-events", "scan", "tech-rl", "rl-strategies", "diagnose", "scan-trials", "leakcheck",
                             "forward-board", "deep2-diagnose", "deep2-leakcheck", "exit2", "robustness", "retry-check", "hypotheses", "trade-audit", "tech-rl2", "factor-rl21", "block-rl3", "block-rl31", "block-rl32", "block-rl33", "block-rl34", "block-rl35", "meta-label", "scan-large", "llm-trader", "llm-agent", "pipeline-wait", "worst-rl", "free-rl4", "free-rl41", "rolling",
-                            "window-weight", "intraday", "limits-check", "live-flow", "market-signals", "open-feasibility",
+                            "window-weight", "decision-day", "intraday", "limits-check", "live-flow", "market-signals", "open-feasibility",
                             "rl-select", "rl-select-slow", "rl-holdings-lists", "rl-holdings", "rl-spread", "rolling-vote", "limits-overrides", "knowledge", "govbank-events", "branches", "stress-train", "stress", "stress-protect", "stress-guards", "forward-audit", "volume-bias", "noise-check", "forward-forced", "rl-concentration", "rl-switch", "rl-execution", "forward-minutes", "reproduce-check", "screen-check", "scan-full", "scan-full-spread", "windows2020", "issues", "status"),
     )
     parser.add_argument("--date", help="forward：記錄哪一天（預設今天；補記的會標示為補記）")
@@ -1237,6 +1237,20 @@ def main() -> int:
             print(job.payload["summary"], f"已寫入 {path}", flush=True)
         return 1 if found["differing"] else 0
 
+    if args.command == "decision-day":
+        # 2026-12-11: what deciding on another day of the week would have given (nothing registered)
+        from quant_platform.research import decision_day
+        from quant_platform.research.jobs import JobLog
+
+        command = "python -m quant_platform.research " + " ".join(sys.argv[1:])
+        with JobLog(RESEARCH).start("星期幾決策差多少：每週決策的規則各用五個起始日重跑", command) as job:
+            found = decision_day.run(Path(args.base), RESEARCH, broker_costs(args.broker),
+                                     count=args.sample or decision_day.SAMPLE, job=job)
+            verdict = decision_day.judge(found)
+            job.payload["summary"] = (f"{found['done']} 個規則；最好和最差的一天差 {(verdict.get('spread_median') or 0):.1%}（中位數）；"
+                                      f"對前向的排名相關：一天 {verdict.get('one_day_follows')}、五天平均 {verdict.get('five_days_follow')}")
+        print(json.dumps(verdict, ensure_ascii=False), flush=True)
+        return 0
     if args.command == "noise-check":
         # 2026-11-20: the sample's results under small turnover noise, against their forward record
         from quant_platform.research import noise_check

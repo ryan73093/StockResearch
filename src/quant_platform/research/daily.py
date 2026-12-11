@@ -541,6 +541,9 @@ class DailyRule(BaseModel):
     factors: dict[str, float] = Field(min_length=1, max_length=5)
     top: int = Field(default=20, ge=3, le=50)
     check: Literal["daily", "weekly", "monthly", "revenue"] = "daily"    # revenue: after the 10th (2026-10-10)
+    # 2026-12-11 (docs/research/results.md「星期幾決策差多少」): a weekly rule decides on the week's first session from
+    # this weekday on (0 Monday, the rule of every result so far; left out of the hash); none left that week, no decision
+    check_day: int = Field(default=0, ge=0, le=4)
     keep: int = Field(default=3, ge=1, le=5)
     min_hold: int = Field(default=20, ge=0, le=250)                 # sessions
     core: float = Field(default=0.0, ge=0.0, le=0.9)                # share of the account in 0050
@@ -737,6 +740,8 @@ class DailyRule(BaseModel):
             data.pop("weighting", None)
         if data.get("account_filter") == "none":
             data.pop("account_filter", None)
+        if not data.get("check_day"):
+            data.pop("check_day", None)
         if not data.get("smooth"):
             data.pop("smooth", None)
         if data.get("exit_model") == "none":
@@ -1667,14 +1672,14 @@ def _percentile(values: np.ndarray) -> np.ndarray:
     return (pd.Series(values).rank(method="average").to_numpy() - 1) / (len(values) - 1)
 
 
-def check_days(sessions: list[date], check: str) -> set[date]:
+def check_days(sessions: list[date], check: str, from_weekday: int = 0) -> set[date]:
     if check == "daily":
         return set(sessions)
     if check == "weekly":
         seen, output = set(), set()
         for day in sessions:
             week = day.isocalendar()[:2]
-            if week not in seen:
+            if week not in seen and day.weekday() >= from_weekday:
                 seen.add(week)
                 output.add(day)
         return output
@@ -1776,7 +1781,7 @@ def daily_rankings(fp: FactorPanel, rule: DailyRule, start: date, end: date, fix
 def _rankings(fp: FactorPanel, rule: DailyRule, start: date, end: date, fixed: dict | None = None,
               trace: dict | None = None) -> dict[date, list[str]]:
     sessions = [day for day in fp.sessions if start <= day <= end]
-    checks = check_days(sessions, rule.check)
+    checks = check_days(sessions, rule.check, getattr(rule, "check_day", 0))
     output: dict[date, list[str]] = {}
     current: list[str] = []
     bought: dict[str, int] = {}
@@ -2185,7 +2190,7 @@ def simulate_daily(data: LegacyData, rule: DailyRule | None, costs: CostModel, s
     topups: set[date] = set()                    # 1.5.0: the sessions whose idle cash tops up the picks
     if rule is not None and free_goals is None and getattr(rule, "reinvest", "decision") == "decision":
         lag = lag_of(rule)
-        decided = check_days(sessions, rule.check)
+        decided = check_days(sessions, rule.check, getattr(rule, "check_day", 0))
         topups = {sessions[number + lag] for number, session in enumerate(sessions)
                   if session in decided and number + lag < len(sessions)}
 
