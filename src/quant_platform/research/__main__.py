@@ -350,7 +350,7 @@ def main() -> int:
                             "forward", "factors", "daily", "snapshot", "model", "rl", "exits", "execution", "rl-sleeves", "researcher", "news-events", "scan", "tech-rl", "rl-strategies", "diagnose", "scan-trials", "leakcheck",
                             "forward-board", "deep2-diagnose", "deep2-leakcheck", "exit2", "robustness", "retry-check", "hypotheses", "trade-audit", "tech-rl2", "factor-rl21", "block-rl3", "block-rl31", "block-rl32", "block-rl33", "block-rl34", "block-rl35", "meta-label", "scan-large", "llm-trader", "llm-agent", "pipeline-wait", "worst-rl", "free-rl4", "free-rl41", "rolling",
                             "window-weight", "decision-day", "intraday", "limits-check", "live-flow", "market-signals", "open-feasibility",
-                            "rl-select", "rl-select-slow", "rl-holdings-lists", "rl-holdings", "rl-spread", "rolling-vote", "limits-overrides", "knowledge", "govbank-events", "branches", "stress-train", "stress", "stress-protect", "stress-guards", "forward-audit", "volume-bias", "noise-check", "forward-forced", "rl-concentration", "rl-switch", "rl-execution", "forward-minutes", "reproduce-check", "screen-check", "scan-full", "scan-full-spread", "windows2020", "issues", "status"),
+                            "rl-select", "rl-select-slow", "rl-holdings-lists", "rl-holdings", "rl-spread", "rolling-vote", "limits-overrides", "knowledge", "govbank-events", "branches", "stress-train", "stress", "stress-protect", "stress-guards", "forward-audit", "volume-bias", "noise-check", "forward-forced", "rl-concentration", "rl-switch", "rl-execution", "forward-minutes", "reproduce-check", "screen-check", "scan-five", "scan-full", "scan-full-spread", "windows2020", "issues", "status"),
     )
     parser.add_argument("--date", help="forward：記錄哪一天（預設今天；補記的會標示為補記）")
     parser.add_argument("--full", action="store_true",
@@ -1897,6 +1897,15 @@ def main() -> int:
         print(job.payload["summary"], flush=True)
         return 0
 
+    if args.command == "scan-five":              # 2026-12-11: the searches' weekly settings by the five decision days
+        from quant_platform.research import scan_five
+        from quant_platform.research.jobs import JobLog
+
+        with JobLog(RESEARCH).start("大搜尋的每週設定照五天平均重挑", "python -m quant_platform.research " + " ".join(sys.argv[1:])) as job:
+            summary = scan_five.run(Path(args.base), RESEARCH, broker_costs(args.broker), job=job)
+            job.payload["summary"] = f"走了 {summary['read']['walked']:,} 組、進引擎 {len(summary['results'])} 個：{summary['tiers']}"
+        print(json.dumps({key: value for key, value in summary.items() if key != "results"}, ensure_ascii=False), flush=True)
+        return 0
     if args.command == "scan-large":
         # 2026-10-20 (使用者：沒看到 1 億個策略不要說有在研究): the streamed search, every holding style a dimension
         from quant_platform.research import scan_large

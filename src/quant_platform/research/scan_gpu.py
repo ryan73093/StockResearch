@@ -69,15 +69,17 @@ class Device:
         self.symbols, self.sessions = symbols, sessions
 
 
-def accounts(gpu: Device, items: list[dict], costs) -> tuple[np.ndarray, np.ndarray]:
+def accounts(gpu: Device, items: list[dict], costs, checks: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
     """(candidate × session returns after costs, entries per candidate) for candidates that share the universe,
-    the check calendar, the weighting and the hold (``scan.account`` for each, all at once)."""
+    the check calendar, the weighting and the hold (``scan.account`` for each, all at once). ``checks`` (2026-12-11):
+    the sessions to decide on instead of the candidates' own calendar (research/scan_five.py)."""
     from quant_platform.research.scan import INDUSTRY_SHARE, KEEP, MIN_HOLD, TOP
 
     torch, where = gpu.torch, gpu.where
     first = items[0]
     slot = 0 if first["universe"] == "all" else 1
-    checks = gpu.arrays.weekly_days if first["check"] == "weekly" else np.ones(gpu.sessions, dtype=bool)
+    if checks is None:
+        checks = gpu.arrays.weekly_days if first["check"] == "weekly" else np.ones(gpu.sessions, dtype=bool)
     calm = first["weighting"] in ("inverse_vol", "inverse_beta")
     by_weight = gpu.beta_calm if first["weighting"] == "inverse_beta" else gpu.calm      # 2026-11-20
     if calm and by_weight is None:
