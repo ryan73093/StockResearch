@@ -286,6 +286,7 @@ MODEL_FACTORS = {"ml_gbm": "機器學習綜合分數（30 個因子、排名標�
                  "ml_gbm_x": "機器學習集成 X（模型 U 的學法，加上美國那一邊的 4 個特徵：費半連動、景氣過熱個數、VIX、2 年期殖利率變化）",
                  "ml_gbm_y": "機器學習集成 Y（模型 X 拿掉付費資料的 9 個特徵，加上帶方向的成交量與投信連買天數：不續約也能跑）",
                  "ml_gbm_y_base": "模型 Y 拿掉兩個新訊號（只拿來量，不做規則）",
+                 "ml_gbm_z": "機器學習集成 Z（只用免費資料；學得最差的一半週數加倍學）",
                  "ml_gbm_v": "機器學習集成 V（模型 K 的特徵，加上美國那一邊的 12 個：費半連動、美股同業動能與差距、利率與美元敏感度，以及費半、VIX、殖利率、美元、景氣過熱六個大盤狀態）",
                  "ml_gbm_t": "機器學習集成 T（模型 K 的特徵，加上 11 月新量的 16 個因子：連動、偏態、處分效果、資產成長、現金流量表、存貨與應收）",
                  "ml_gbm_w": "機器學習集成 W（模型 K 的特徵，加上 SMC 的 9 個讀數：結構突破、空翻多、訂單塊與缺口回測、掃低回收、折價區、完整進場、日線與週線的結構）",
@@ -5891,6 +5892,21 @@ def model_s_batch() -> list[DailyRule]:
             for word, change in MODEL_R_FRAMES]
 
 
+def model_z_batch() -> list[DailyRule]:
+    """2026-12-11 (docs/research/results.md「模型 Z：學得差的那些週多學一點」, written before the run): gbm-2.21.0 alone in
+    model R's three frames — only past its registered gate (model.down_gate against model K)."""
+    from quant_platform.research.model import stored_down_gate
+
+    check = stored_down_gate(Path("instance") / "research" / "models", "gbm-2.21.0")
+    print(f"gbm-2.21.0 門檻（2021-2025 前 20 名對加權指數，對 gbm-2.7.0）：{check}", flush=True)
+    if not check or not check.get("passed"):
+        return []
+    base = {"factors": {"ml_gbm_z": 1.0}, "check": "weekly", "industry_cap": 0.3, "min_hold": 0}
+    return [DailyRule.model_validate({**base, **change,
+                                      "name": f"模型 Z 單獨（學得最差的週加倍學）、同產業最多 3 成、不設最短持有{word}"})
+            for word, change in MODEL_R_FRAMES]
+
+
 def model_y_batch() -> list[DailyRule]:
     """2026-12-11 (docs/research/results.md「模型 Y：只用免費資料的接班版」, written before the run): gbm-2.20.0 alone in
     model R's three frames — past its gate (better than model K) or able to stand in for it (``model.stands_in``: not
@@ -7843,6 +7859,7 @@ BATCHES["smcmarket"] = smc_market_batch
 BATCHES["modelw"] = model_w_batch
 BATCHES["modelx"] = model_x_batch                 # 2026-11-26
 BATCHES["modely"] = model_y_batch                 # 2026-12-11
+BATCHES["modelz"] = model_z_batch
 BATCHES["flowrules"] = flow_batch                 # 2026-12-11
 BATCHES["disposition"] = disposition_batch        # 2026-12-11
 BATCHES["bear16"] = us_hot_twins_rest                # 2026-12-04

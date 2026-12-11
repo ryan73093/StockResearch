@@ -124,6 +124,10 @@ MODELS = {"ml_gbm": {"version": "gbm-1.0.0", "label": "rank"},
           # (FLOW_FEATURES_Y); the second one is the same without those two, gates only: what they add
           "ml_gbm_y": {"version": "gbm-2.20.0", "label": "ensemble", "features": "extended_y", "target": "down_residual"},
           "ml_gbm_y_base": {"version": "gbm-2.20.1", "label": "ensemble", "features": "extended_y_base", "target": "down_residual"},
+          # 2026-12-11 (docs/research/results.md「模型 Z：學得差的那些週多學一點」, written before the run): that version's
+          # features, label and members, the weeks it orders worst counted twice (model_ensemble.hard_weeks)
+          "ml_gbm_z": {"version": "gbm-2.21.0", "label": "ensemble", "features": "extended_y_base", "target": "down_residual",
+                       "hard_weeks": True},
           # 2026-11-19 (docs/research/results.md「模型 Q 靠哪幾份付費表」, written before the run): model R failed and its
           # rules earn half of model Q's — which tables carry it: model Q without the five long-history features
           # (margin maintenance, loans, block trades: PAID_LONG), and without the four that start in 2021-22
@@ -687,6 +691,11 @@ def _train_ensemble(fp, out: Path, x: np.ndarray, samples: list[int], eligible: 
             if half_life:                    # 2026-10-28 (gbm-2.8.0): the older weeks count less
                 now = first if first is not None else next(index for index, day in enumerate(fp.sessions) if day.year == year)
                 ages = {row: 0.5 ** ((now - samples[row]) / half_life) for row in set(rows20) | set(rows60)}
+            if VERSIONS.get(version, {}).get("hard_weeks"):         # 2026-12-11 (gbm-2.21.0)
+                from quant_platform.research.model_ensemble import hard_weeks
+
+                ages = hard_weeks(x, learn20, learn_rank, rows20, PARAMS)
+                ages.update({row: 1.0 for row in rows60 if row not in ages})
             ensemble = fit_year(x, learn20, learn_rank, learn60, rows20, rows60, PARAMS, weights=ages)
             if month is None:
                 files.write_bytes(out / f"{year}.pkl", pickle.dumps(ensemble, protocol=5))
@@ -738,7 +747,8 @@ def _train_ensemble(fp, out: Path, x: np.ndarray, samples: list[int], eligible: 
 DOWN_GATES = {"gbm-2.12.0": "gbm-2.7.0", "gbm-2.13.0": "gbm-2.7.0", "gbm-2.13.1": "gbm-2.7.0", "gbm-2.13.2": "gbm-2.7.0",
               "gbm-2.13.3": "gbm-2.7.0", "gbm-2.14.0": "gbm-2.7.0", "gbm-2.15.0": "gbm-2.7.0",
               "gbm-2.16.0": "gbm-2.7.0", "gbm-2.17.0": "gbm-2.7.0", "gbm-2.18.0": "gbm-2.7.0",
-              "gbm-2.19.0": "gbm-2.7.0", "gbm-2.20.0": "gbm-2.7.0", "gbm-2.20.1": "gbm-2.7.0"}
+              "gbm-2.19.0": "gbm-2.7.0", "gbm-2.20.0": "gbm-2.7.0", "gbm-2.20.1": "gbm-2.7.0",
+              "gbm-2.21.0": "gbm-2.7.0"}
 # 2026-11-25 (model W): the first version's seven SMC readings and the two structure states (smc.SMC_V2)
 SMC_FEATURES_W = ("smc_break_up_20", "smc_choch_up_20", "smc_ob_retest_10", "smc_fvg_retest_10", "smc_sweep_low_10",
                   "smc_discount", "smc_setup_10", "smc_structure", "smc_w_structure")
@@ -896,6 +906,11 @@ def train_until(fp, out_dir: str | Path, cutoff, label: str, version: str, horiz
         weights = None
         if half_life:
             weights = {row: 0.5 ** ((last + 1 - samples[row]) / half_life) for row in set(rows(HORIZON)) | set(rows(60))}
+        if VERSIONS.get(version, {}).get("hard_weeks"):             # 2026-12-11: the yearly training's own way
+            from quant_platform.research.model_ensemble import hard_weeks
+
+            weights = hard_weeks(x, y20, rank20, rows(HORIZON), PARAMS)
+            weights.update({row: 1.0 for row in rows(60) if row not in weights})
         model = fit_year(x, y20, rank20, y60, rows(HORIZON), rows(60), PARAMS, weights=weights)
         count = len(rows(HORIZON))
     else:

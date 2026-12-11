@@ -63,6 +63,44 @@ class Ensemble:
             return np.where(live, np.nanmean(np.stack(parts), axis=0), np.nan)
 
 
+HARD_FOLDS = 5          # hard_weeks: blocks of consecutive weeks, each scored by a model that has not seen it
+HARD_PURGE = 4          # weeks left out on both sides of the block: a label covers the next 20 sessions
+HARD_WEIGHT = 2.0       # what a week in the worse half counts; the other half counts 1
+
+
+def hard_weeks(x: np.ndarray, y20: np.ndarray, rank20: np.ndarray, rows20: list[int], params: dict) -> dict[int, float]:
+    """2026-12-11 (docs/research/results.md「模型 Z：學得差的那些週多學一點」, written before the run): one round of what
+    Numerai's forum calls era boosting — a weight per training week, HARD_WEIGHT for the half the model orders worst.
+
+    How well a week is ordered comes from a model fitted without it: the weeks are cut into HARD_FOLDS consecutive
+    blocks and each is scored by a regression on the others, HARD_PURGE weeks on both sides left out (their labels
+    overlap the block's). A model scored on its own weeks orders them all well and tells nothing."""
+    import pandas as pd
+    from sklearn.ensemble import HistGradientBoostingRegressor
+
+    rows = sorted(rows20)
+    found: dict[int, float] = {}
+    for block in np.array_split(np.arange(len(rows)), HARD_FOLDS):
+        if not len(block):
+            continue
+        others = [rows[at] for at in range(len(rows)) if at < block[0] - HARD_PURGE or at > block[-1] + HARD_PURGE]
+        if not others:
+            continue
+        features, target = x[others].reshape(-1, x.shape[2]), y20[others].reshape(-1)
+        keep = np.isfinite(target) & np.isfinite(features).any(axis=1)
+        features = features[keep].copy()
+        features[:, ~np.isfinite(features).any(axis=0)] = 0.5
+        model = HistGradientBoostingRegressor(**{**params, "random_state": 0}, max_features=0.5).fit(features, target[keep])
+        for at in block:
+            row = rows[at]
+            live = np.isfinite(rank20[row]) & np.isfinite(x[row]).any(axis=1)
+            if live.sum() >= 20:
+                found[row] = float(pd.Series(model.predict(x[row][live])).corr(pd.Series(rank20[row][live]), method="spearman"))
+    known = [value for value in found.values() if np.isfinite(value)]
+    middle = float(np.median(known)) if known else 0.0
+    return {row: HARD_WEIGHT if np.isfinite(found.get(row, np.nan)) and found[row] < middle else 1.0 for row in rows}
+
+
 def fit_year(x: np.ndarray, y20: np.ndarray, rank20: np.ndarray, y60: np.ndarray, rows20: list[int],
              rows60: list[int], params: dict, weights: dict[int, float] | None = None) -> Ensemble:
     """``weights`` (2026-10-28, gbm-2.8.0): a weight per training week (row), every stock of the week the same; none
