@@ -33,7 +33,7 @@ FAMILY_FACTORS = {
                  "low_insider_sell_60", "buyback_60", "low_pledge", "pledge_heavy"),
     "營收財報": ("revenue_yoy", "revenue_yoy_3m", "revenue_accel", "roe_ttm", "gross_margin", "operating_margin_change", "eps_growth", "eps_surprise", "eps_accel", "eps_streak",
                  "low_debt", "low_asset_growth", "gp_assets", "low_accruals", "cash_profit",
-                 "low_net_financing", "fscore", "low_inventory_build", "low_receivable_build"),
+                 "low_net_financing", "fscore", "low_inventory_build", "low_receivable_build", "orders_up"),
     "成交量規模": ("liquidity", "volume_surge", "market_cap", "low_pv_corr_20", "illiquidity_60"),
     "美股連動": ("us_sox_beta",),          # 2026-11-21
     # 2026-11-22 (使用者：SMC加到策略研究裡): Smart Money Concepts, read from the candles' highs and lows

@@ -103,7 +103,7 @@ SHORT = {
     "eps_surprise": "盈餘驚喜", "eps_accel": "盈餘加速", "eps_streak": "盈餘連續成長",
     "low_asset_growth": "資產成長低", "gp_assets": "毛利÷總資產", "low_accruals": "應計項目低", "cash_profit": "現金獲利",
     "low_net_financing": "外部融資少", "fscore": "F 分數", "low_inventory_build": "存貨沒堆高",
-    "low_receivable_build": "應收沒堆高",
+    "low_receivable_build": "應收沒堆高", "orders_up": "合約負債增",
     "high_vol_60": "波動大", "momentum_1m": "近月強勢", "momentum_1w": "近週強勢", "industry_leader_5": "比同業強",
     "high_max_20": "飆股", "high_ivol_60": "特質波動大", "high_day_trade_20": "當沖多",
     "us_sox_beta": "費半連動高",
@@ -132,7 +132,8 @@ def signals(models_root: Path | None = None) -> list[str]:
 # said 強 and that passed the novelty gate — the searches take them up
 # 2026-11-21 (「投機的特徵反過來用」第二步): ahead of the industry over the week, the one of its group, 0.67 the same
 # way at most (bollinger_b)
-JUDGED_IN = ("low_inventory_build", "industry_leader_5", "us_sox_beta")
+# 2026-12-11 (「合約負債年增在上櫃股票上驗一次」): found on the TWSE stocks, confirmed on the TPEx ones, 0.25 at most
+JUDGED_IN = ("low_inventory_build", "industry_leader_5", "us_sox_beta", "orders_up")
 
 
 def failed_models(models_root: Path) -> set[str]:

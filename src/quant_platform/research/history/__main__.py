@@ -53,7 +53,7 @@ def _summary(manifest: dict) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="長歷史研究資料集")
     parser.add_argument("command", choices=("fetch", "build", "actions", "oddlot", "status", "crosscheck", "stocks", "finmind",
-                                            "chips", "tpex", "fundamentals", "cash", "alerts", "reductions", "insider", "buyback", "pledge", "tdcc",
+                                            "chips", "tpex", "fundamentals", "cash", "filings", "alerts", "reductions", "insider", "buyback", "pledge", "tdcc",
                                             "holders", "paid", "finmind-daily", "paid-daily", "us"))
     parser.add_argument("--kind", choices=("govbank", "branches"), default="govbank", help="finmind-daily：八大行庫或分點")
     parser.add_argument("--part", help="finmind-daily --kind branches：第幾份／共幾份（例如 0/2），兩個下載分工")
@@ -231,6 +231,21 @@ def main() -> int:
             result = fetch_all(base, token, codes, datasets, job=job, refresh_before=refresh, per_hour=per_hour)
         print(json.dumps(result, ensure_ascii=False)[:2000], flush=True)
         return 0
+
+    if args.command == "filings":           # 2026-12-11: the companies' own quarterly filings (contract liabilities)
+        from datetime import date as day_type
+
+        from quant_platform.research.filings import build_orders, download
+        from quant_platform.research.jobs import JobLog
+
+        with JobLog(base.parent).start("下載每季財報申報檔（公開資訊觀測站，合約負債）",
+                                       "python -m quant_platform.research.history filings") as job:
+            result = download(day_type.today())
+            result = {**result, **build_orders(base)}
+            job.payload["summary"] = (f"抓了 {len(result['fetched'])} 季、沒抓到 {result['failed'] or '無'}；"
+                                      f"{result['rows']:,} 個公司季、修訂 {result['versions_added']}")
+        print(json.dumps(result, ensure_ascii=False), flush=True)
+        return 0 if not result["failed"] else 2
 
     if args.command == "cash":              # 2026-11-20: the cash flow table alone (the statements table untouched)
         from quant_platform.research.fundamentals import build_cash

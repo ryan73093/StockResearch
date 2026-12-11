@@ -190,6 +190,7 @@ from quant_platform.research.chips import (
 from quant_platform.research.fundamentals import (
     BALANCE_FACTORS, CASH_FACTORS, EARNINGS_FACTORS, STATEMENT_FACTORS, CashStore, FundamentalStore,
 )
+from quant_platform.research.filings import ORDER_FACTORS, OrderStore          # 2026-12-11: contract liabilities
 
 # 2026-10-06: five quarterly statement factors (research/fundamentals.py), dated by the filing deadline
 # 2026-10-10 (Taiwan-quant review, reports/台股量化 開源專案與實證.md): three trend-quality measures over the
@@ -378,7 +379,7 @@ BETA_WINDOW, BETA_LEAST, DOWN_LEAST = 250, 200, 60
 # 2026-10-28: EARNINGS_FACTORS (fundamentals.py) are rule factors but not in FACTOR_LABELS, whose list the models,
 # the robots, factor momentum and the searches are built from
 RULE_FACTORS = {**FACTOR_LABELS, **MODEL_FACTORS, **TECH_FACTORS, **CONSENSUS_FACTORS, **META_FACTORS, **NEUTRAL_FACTORS,
-                **EARNINGS_FACTORS, **BETA_FACTORS, **BALANCE_FACTORS, **CASH_FACTORS}
+                **EARNINGS_FACTORS, **BETA_FACTORS, **BALANCE_FACTORS, **CASH_FACTORS, **ORDER_FACTORS}
 
 
 # 2026-11-20 (使用者：繼續 其他方法研究; docs/research/results.md「新方法：處分效果、扣連動的殘差動能、流動性、配對、偏態」):
@@ -981,6 +982,16 @@ class FactorPanel:
             if store is None:
                 store = self._cash = CashStore(Path(self.chips._folder).parent, self.sessions, self.symbols,
                                                until=getattr(self.chips, "until", None))
+            if not store.available():
+                return np.full((len(self.sessions), len(self.symbols)), np.nan)
+            return store.matrix(factor).T
+        if factor in ORDER_FACTORS:                                # 2026-12-11: the companies' own filings
+            if self.chips is None:
+                return np.full((len(self.sessions), len(self.symbols)), np.nan)
+            store = getattr(self, "_orders", None)
+            if store is None:
+                store = self._orders = OrderStore(Path(self.chips._folder).parent, self.sessions, self.symbols,
+                                                  until=getattr(self.chips, "until", None))
             if not store.available():
                 return np.full((len(self.sessions), len(self.symbols)), np.nan)
             return store.matrix(factor).T
@@ -3530,6 +3541,11 @@ def input_digests(history: str | Path, factor_names: list[str], uses_exit: bool)
         from quant_platform.research.fundamentals import digest as statements_digest
 
         payload["cash"] = statements_digest(history, RECENT_END, CASH_FILE)
+    if any(name in ORDER_FACTORS for name in factor_names):    # 2026-12-11: the filings' table
+        from quant_platform.research.filings import ORDERS_FILE
+        from quant_platform.research.fundamentals import digest as statements_digest
+
+        payload["orders"] = statements_digest(history, RECENT_END, ORDERS_FILE)
     if any(name in STATEMENT_FACTORS or name in EARNINGS_FACTORS or name in BALANCE_FACTORS     # the statements too
            for name in factor_names):
         from quant_platform.research.fundamentals import digest as statements_digest
