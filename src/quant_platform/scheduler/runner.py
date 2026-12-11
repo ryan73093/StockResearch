@@ -1022,6 +1022,30 @@ def measure_decay(container: "Container", now: datetime | None = None) -> object
         return {"factors": len(found["factors"]), "flagged": len(flagged)}
 
 
+def _late_notices(base, today) -> int | None:
+    """How many attention and disposition notices came out since the nightly job; None when the exchange did not answer
+    (the lists stay as they were and the orders go on)."""
+    from quant_platform.research.history import alerts
+    from quant_platform.research.history.official import OfficialHistoryClient
+
+    names = ("AlertNotice.parquet", "AlertDisposition.parquet")
+    if not (base / "chips" / names[0]).is_file():
+        return 0
+    import pyarrow.parquet as pq
+
+    def count() -> int:
+        return sum(pq.read_metadata(base / "chips" / name).num_rows for name in names)
+
+    before = count()
+    try:
+        alerts.fetch(OfficialHistoryClient(base / "raw"), today)
+        alerts.build(base)
+    except Exception:
+        logger.exception("Attention and disposition lists failed before the orders")
+        return None
+    return count() - before
+
+
 def warm_after_close(container: "Container", now: datetime | None = None) -> object | None:
     """2026-11-12: at 12:40 on trading days, the model scores the after-close orders will read made ready
     (research/after_close.warm) — after model.py was changed the orders of 11/12 computed every kept score again and
@@ -1044,10 +1068,15 @@ def warm_after_close(container: "Container", now: datetime | None = None) -> obj
     except (AttributeError, OSError):
         pass
     with JobLog(research).start("盤後單暖身（12:40：把盤後單要讀的模型分數先算好）", "scheduler warm_after_close") as job:
+        # 2026-12-11: a disposition announced after the 21:30 job (12/07's three were) was missing from the next day's
+        # orders while a backtest counts it — the two lists asked again before the orders read them
+        late = _late_notices(research / "history", local_now.date())
         found = after_close.warm(research / "history", research)
         if found:
             job.payload["summary"] = (f"{found['rules']} 個帳戶、{found['ranked']} 個規則，新算 {found['new_blocks']} 個分數區塊，"
-                                      f"{found['seconds']:.0f} 秒" + (f"，{found['errors']} 個出錯" if found["errors"] else ""))
+                                      f"{found['seconds']:.0f} 秒" + (f"，{found['errors']} 個出錯" if found["errors"] else "")
+                                      + (f"；昨晚 21:30 之後才公告的處置與注意股 {late} 筆" if late else "")
+                                      + ("；處置與注意股公告沒抓到" if late is None else ""))
         return found
 
 

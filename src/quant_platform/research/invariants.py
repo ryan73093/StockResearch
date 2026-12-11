@@ -1001,10 +1001,19 @@ def revised_statements(row: dict) -> bool:
     return bool(row.get("statements")) and bool(first) and first <= STATEMENTS_REVISED_AFTER
 
 
+def same_as_read(row: dict) -> bool:
+    """2026-12-11 (D-046 第 3 項: 核對改成拿當時那張 13:50 的表重算): every differing day of the account was decided
+    again on the inputs kept at 13:50 and came out as it was kept — it did trade as its rule says. A day whose inputs
+    were not kept (before 12/08) or that still differs does not count as explained."""
+    found = row.get("as_read") or {}
+    return bool(found.get("same")) and not found.get("different") and not found.get("not_kept")
+
+
 def audit_failures(found: dict) -> int:
-    """The differing accounts the check counts: all but those explained by the statements download (revised_statements;
-    the 13:50 table's still count, D-046 第 3 項)."""
-    return sum(1 for row in found.get("rows") or [] if row.get("differed") and not revised_statements(row))
+    """The differing accounts the check counts: all but those explained by the statements download
+    (revised_statements) and those that decided the same on what the 13:50 orders read (same_as_read)."""
+    return sum(1 for row in found.get("rows") or []
+               if row.get("differed") and not revised_statements(row) and not same_as_read(row))
 
 
 def _audit_split(found: dict) -> str:
@@ -1015,10 +1024,13 @@ def _audit_split(found: dict) -> str:
     if not rows:
         return ""
     revised = [row for row in rows if revised_statements(row)]
-    rows = [row for row in rows if not revised_statements(row)]
+    read = [row for row in rows if not revised_statements(row) and same_as_read(row)]
+    rows = [row for row in rows if not revised_statements(row) and not same_as_read(row)]
     unexplained = [row for row in rows if not (row.get("first") or {}).get("table")]
     return ((f"：財報 11/15 重新下載前的決定無法重算 {len(revised)} 個（當時的數字沒留，不算錯）" if revised else "：")
-            + ("、" if revised and rows else "")
+            + ("、" if revised and (read or rows) else "")
+            + (f"照 13:50 當時讀到的輸入重算一樣 {len(read)} 個（不算錯）" if read else "")
+            + ("、" if read and rows else "")
             + (f"13:50 表和收盤資料不同 {len(rows) - len(unexplained)} 個、原因不明 {len(unexplained)} 個" if rows else "")
             + (f"（{'、'.join(str((row.get('first') or {}).get('day')) for row in unexplained[:4])}）" if unexplained else ""))
 

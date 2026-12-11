@@ -1032,6 +1032,7 @@ class StockForwardTracker:
         many accounts picked at random (``seed``) instead of all. Written to forward/stocks/audit-<time>.json."""
         import random
 
+        from quant_platform.research import as_read
         from quant_platform.research.after_close import revisions
         from quant_platform.research.blend import BlendRule
         from quant_platform.research.dashboard import sources
@@ -1043,7 +1044,7 @@ class StockForwardTracker:
         items = [item for item in self.tracked() if not item.get("stopped") and item.get("kind") in ("daily", "blend")]
         if sample and sample < len(items):
             items = random.Random(seed).sample(items, sample)
-        rows = []
+        rows, unlike = [], {}
         for item in items:
             start = date.fromisoformat(item["since"])
             if item["kind"] == "blend":
@@ -1053,18 +1054,21 @@ class StockForwardTracker:
                 parts = [(key(item["rule_hash"], start), DailyRule.model_validate(item["rule"]))]
             days = differed = 0
             first = last = None
+            taken, off = [], set()
             for name, rule in parts:
                 fixed = store.fixed(name)
                 if not fixed or getattr(rule, "universe", "twse") != "twse":
                     continue
                 through = fixed["through"]
                 again = daily_rankings(fp, rule, start, through if isinstance(through, date) else date.fromisoformat(str(through)))
+                taken.append((rule, fixed))
                 for day, symbols in sorted(fixed["days"].items()):
                     days += 1
                     found = again.get(day if isinstance(day, date) else date.fromisoformat(str(day)), [])
                     if set(found) != set(symbols):
                         differed += 1
                         last = str(day)
+                        off.add(day)
                         if first is None:
                             first = {"day": str(day), "kept": sorted(symbols), "again": sorted(found)}
                             # 2026-10-27: a day the after-close orders decided at 13:50 — the stocks that moved, as
@@ -1081,6 +1085,15 @@ class StockForwardTracker:
                 statements = False
             rows.append({"rule_hash": item["rule_hash"], "name": item["name"], "days": days, "differed": differed,
                          "first": first, "last": last, "statements": statements})
+            if off:
+                unlike[item["rule_hash"]] = (taken, start, off)
+        # 2026-12-11 (D-046 第 3 項): a differing day decided again on what the 13:50 orders read that day
+        if unlike:
+            view = as_read.AsRead(fp, as_read.inputs_of(self._base, min(min(off) for _parts, _start, off in unlike.values()),
+                                                        max(max(off) for _parts, _start, off in unlike.values())))
+            for row in rows:
+                if row["rule_hash"] in unlike:
+                    row["as_read"] = as_read.judge(view, *unlike[row["rule_hash"]])
         moment = datetime.now(TAIPEI)
         report = {"at": moment.isoformat(timespec="seconds"), "accounts": len(rows), "sample": sample,
                   "checked_days": sum(row["days"] for row in rows),

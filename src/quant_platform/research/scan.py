@@ -57,6 +57,7 @@ CORRELATION_LIMIT = 0.9
 # features for the models (model H), not signals for the search
 LEFT_OUT = ("ml_deep2_again", "ml_deep2_seeds",        # 2026-11-28: dl-2.1.0 rerun, a measurement
             "ml_gbm_q_nolong", "ml_gbm_q_noshort", "ml_gbm_q_nobranch",          # 2026-11-19: measurements, not signals
+            "ml_gbm_y_base",                                                    # 2026-12-11: the same
             # 2026-11-20: the five literature factors wait for their strength analysis (as the paid tables did)
             "cgo_250", "beta_resid_mom_12", "illiquidity_60", "pair_gap_20", "low_iskew_250", "short_cover_ahead",
             # 2026-12-11: the five found on the web wait for their strength analysis
