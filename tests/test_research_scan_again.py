@@ -114,6 +114,11 @@ def test_the_pools_passing_settings_are_the_ones_a_search_walks(tmp_path, monkey
     monkeypatch.setattr(daily, "tier", lambda metrics: ("T0 候選", ""))
     assert scan_again.passing_settings(tmp_path, ["liquidity", "momentum_6"]) == [row]
     assert scan_again.passing_settings(tmp_path, ["liquidity"]) == []
+    by_rank = {**row, "weighting": "rank"}            # 12/12: the pool has rules weighted by rank; the accounts never walk them
+    rule = scan.to_rule(by_rank)
+    (tmp_path / "reports" / "2.json").write_text(json.dumps({"spec": rule.canonical()}), encoding="utf-8")
+    records.append(SimpleNamespace(kind="candidate", period="recent", metrics=end, report_file="2.json", spec_hash=rule.rule_hash))
+    assert scan_again.passing_settings(tmp_path, ["liquidity", "momentum_6"]) == [row]
 
 
 def test_the_flow_is_there():

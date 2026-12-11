@@ -25,6 +25,7 @@ GROUP = ("universe", "weighting", "check", "hold")
 BATCH = 4096                    # 2026-12-11: 15,000 settings a minute; 2,048 at once gave 9,000
 WEEKLY, COUNT = 40_000, 80
 KNOWN_LIMIT = 0.9               # near a rule of the pool that passes: the same strategy again
+WALKED = ("equal", "inverse_vol", "inverse_beta")    # the weightings the accounts walk (12/12: not "rank")
 
 
 def stored(scans: Path, names: list[str], since: str = FROM) -> tuple[dict[tuple, list[tuple[int, ...]]], dict[str, int]]:
@@ -193,7 +194,8 @@ def passing_settings(research: Path, names: list[str]) -> list[dict]:
         except (OSError, ValueError, KeyError):
             continue
         factors = spec.get("factors") or {}
-        if spec.get("kind") == "blend" or not factors or not set(factors) <= set(names) or set(factors.values()) != {1.0}:
+        if (spec.get("kind") == "blend" or not factors or not set(factors) <= set(names) or set(factors.values()) != {1.0}
+                or spec.get("weighting", "equal") not in WALKED):
             continue
         row = {"factors": sorted(factors), "universe": "large" if spec.get("large_caps") else "all",
                "weighting": spec.get("weighting", "equal"), "check": spec.get("check", "daily"), "named_hold": True,

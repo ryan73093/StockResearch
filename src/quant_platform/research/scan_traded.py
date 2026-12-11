@@ -209,6 +209,8 @@ class Accounts:
         if checks is None:
             checks = gpu.arrays.weekly_days if first["check"] == "weekly" else np.ones(gpu.sessions, dtype=bool)
         by_weight = {"inverse_vol": view["calm"], "inverse_beta": view["beta_calm"]}.get(first["weighting"])
+        if first["weighting"] not in ("equal", "inverse_vol", "inverse_beta"):
+            raise ValueError(f"快篩的帳戶不走這種配置：{first['weighting']}")
         if by_weight is None and first["weighting"] != "equal":
             raise ValueError("這次掃描的陣列沒有連動資料（2026-11-20 以前寫的），不能評估依連動配置")
         trend, minimum = _settings(first)
