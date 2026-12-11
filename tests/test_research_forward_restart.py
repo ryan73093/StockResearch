@@ -189,3 +189,29 @@ def test_the_t0_list_says_whether_a_rule_kept_up_when_0050_rose_in_its_backtest(
     listed = t0_list(chained, pool, {}, {}, tmp_path)
     assert listed["rows"][0]["months"] == found and (listed["with_months"], listed["up_too"]) == (1, 1)
     assert t0_list(chained, pool, {}, {})["rows"][0]["months"] is None       # without the folder: no backtest columns
+
+
+def test_the_t0_list_says_on_how_many_days_of_the_week_a_rule_would_still_be_ahead(tmp_path):
+    """2026-12-11 (docs/research/results.md「星期幾決策差多少」): beside each rule measured, the newest measurement's days
+    ahead and its backtest on Monday against the five days' average; it changes nothing of what T0 is."""
+    import json
+
+    from quant_platform.research.progress import t0_list
+
+    folder = tmp_path / "diagnostics"
+    folder.mkdir()
+
+    def cells(values):
+        return [{"money": 1.0, "excess": value, "counted": value - 0.01} for value in values]
+
+    row = {"rule_hash": "a", "judged": cells([2.0, 1.0, 1.0, 1.0, 0.0]), "forward": cells([0.05, 0.005, 0.02, -0.1, -0.2])}
+    (folder / "decision-day-20261201-000000.json").write_text(json.dumps({"at": "2026-12-01T00:00:00", "rows": []}), encoding="utf-8")
+    (folder / "decision-day-20261211-091406.json").write_text(json.dumps({"at": "2026-12-11T10:08:00", "until": "2026-12-10", "rows": [row]}), encoding="utf-8")
+    part = {"from": "2026-09-01", "to": "2026-12-10"}
+    value = {"sessions": 68, "excess": 0.05, "sold_excess": 0.04, "beta": 0.7, "return": -0.09, "benchmark_return": -0.14, "parts": [part]}
+    pool = [{"spec_hash": key, "name": key, "tier": "T0", "category": {"family": "多因子"}, "uses_0050": False} for key in "ab"]
+    listed = t0_list({"a": value, "b": value}, pool, {}, {}, tmp_path)
+    by = {item["spec_hash"]: item["other_days"] for item in listed["rows"]}
+    assert by["b"] is None and (by["a"]["days_ahead"], by["a"]["days"], by["a"]["monday"], by["a"]["mean"]) == (2, 5, 2.0, 1.0)   # 0.005 is behind by one money
+    assert (listed["days_measured"], listed["days_most"], listed["days_few"], listed["t0"]) == (1, 0, 1, 2)
+    assert t0_list({"a": value}, pool, {}, {})["rows"][0]["other_days"] is None

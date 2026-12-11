@@ -98,6 +98,31 @@ def run(history: Path, research: Path, costs, count: int = SAMPLE, job=None) -> 
     return {**found, "path": str(path)} if rows else {"rules": 0, "done": 0, "rows": []}
 
 
+_LATEST: dict[str, object] = {}
+
+
+def latest(research: str | Path) -> dict[str, dict[str, object]]:
+    """The newest finished measurement by rule, for the T0 list: on how many of the five days the rule is not behind
+    0050 by both moneys from FORWARD_START on (``days_ahead``), and what it gains over 0050 per NT$ put in since
+    2020-10 deciding on Monday (``monday``) and on the five days' average (``mean``). {} before the first one."""
+    paths = sorted((Path(research) / "diagnostics").glob("decision-day-*.json"))
+    if not paths:
+        return {}
+    path = paths[-1]
+    key = (str(path), path.stat().st_mtime_ns)
+    if _LATEST.get("key") != key:
+        try:
+            found = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:                       # being written
+            return dict(_LATEST.get("rows") or {})
+        _LATEST["rows"] = {row["rule_hash"]: {
+            "days_ahead": sum(_worse(cell) >= 0 for cell in row["forward"]), "days": len(row["forward"]),
+            "monday": float(row["judged"][0]["excess"]), "mean": float(np.mean([cell["excess"] for cell in row["judged"]])),
+            "at": str(found.get("at") or "")[:10], "until": found.get("until")} for row in found.get("rows") or []}
+        _LATEST["key"] = key
+    return dict(_LATEST["rows"])
+
+
 def _ranked(values) -> np.ndarray:
     import pandas as pd
 

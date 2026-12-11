@@ -375,6 +375,11 @@ def t0_list(chained: dict[str, dict], pool_rows: list[dict], summary: dict[str, 
     # 2026-11-27: a rule reading the paid tables that stopped is not judged (pool.stale_data); counted, not hidden
     stale = [key for key in longest if rows[key].get("stale_data")]
     stale_ahead = 0
+    # 2026-12-11: the same rule deciding on another day of the week (decision_day.latest) — a rule ahead on one day
+    # only was lucky with the day; shown beside, never part of what T0 is
+    from quant_platform.research.decision_day import latest as other_days
+
+    moved = other_days(research) if research else {}
     for key, value in longest.items():
         sold = value.get("sold_excess", value["excess"])
         if value["excess"] < 0 or sold < 0:
@@ -390,7 +395,8 @@ def t0_list(chained: dict[str, dict], pool_rows: list[dict], summary: dict[str, 
                        "family": (row.get("category") or {}).get("family") or "其他",
                        "excess": value["excess"], "sold_excess": sold, "beta": value.get("beta"),
                        "return": value["return"], "reconciled": not problems, "problems": len(problems),
-                       "first": first.get(key), "after_start": bool(first.get(key) and start and first[key] > start)})
+                       "first": first.get(key), "after_start": bool(first.get(key) and start and first[key] > start),
+                       "other_days": moved.get(key)})
     output.sort(key=lambda row: -min(row["excess"], row["sold_excess"]))
     betas = sorted(row["beta"] for row in output if row["beta"] is not None)
     kinds: dict[str, int] = {}
@@ -407,6 +413,9 @@ def t0_list(chained: dict[str, dict], pool_rows: list[dict], summary: dict[str, 
             "low_beta": sum(1 for value in betas if value < 0.8), "unreconciled": sum(not row["reconciled"] for row in output),
             "backtest_beta": _middle([row["months"]["beta"] for row in output if row["months"] and row["months"].get("beta") is not None]),
             "after_start": sum(row["after_start"] for row in output),
+            "days_measured": sum(1 for row in output if row["other_days"]),
+            "days_most": sum(1 for row in output if row["other_days"] and row["other_days"]["days_ahead"] >= 4),
+            "days_few": sum(1 for row in output if row["other_days"] and row["other_days"]["days_ahead"] <= 2),
             "with_months": sum(1 for row in output if row["months"]),
             "up_too": sum(1 for row in output if row["months"] and row["months"]["up"] >= row["months"]["up_bench"]),
             "kinds": sorted(kinds.items(), key=lambda item: -item[1])}

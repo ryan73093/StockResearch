@@ -9,6 +9,8 @@
   {% if t.with_months %}<li>0050 反彈時跟不跟得上（看回測，2020-10 起的每個月）：{{ t.with_months }} 個有回測月資料的規則裡，{{ t.up_too }} 個在 0050 上漲的月份平均也不輸 0050。這是回測——規則就是在這段期間選出來的，只能當參考；真正的答案要等前向紀錄裡出現上漲的月份。</li>{% endif %}
   <li>對帳（每天的持股與現金要能由前一天加當天的交易算出來）有問題的 {{ t.unreconciled }} 個；有問題的不能是 T0，會標在規則名稱後面。</li>
   <li>第一次登錄在前向紀錄開始之後的 {{ t.after_start }} 個：這些規則開始之前的那一段是事後補做的（只用截止日以前的資料選，但不是當時就在記）。</li>
+  {# 2026-12-11 (research/decision_day.py): luck with the day of the week #}
+  {% if t.days_measured %}<li>換一天決策還行不行：每週決策的規則都在星期一決策，換成星期二～五各重跑一次。量過的 {{ t.days_measured }} 個裡，{{ t.days_most }} 個五天裡有四天以上不輸 0050；<b>{{ t.days_few }} 個只有兩天以下，可能是剛好碰到好日子</b>，核准前看規則下面那一行。</li>{% endif %}
 </ul>
 {# 2026-12-06 (S10-W02): the owner's approvals (research/approvals.py) — what is approved, and whether it is still T0 #}
 <div class="dash-how" style="margin:0 0 10px">
@@ -34,6 +36,8 @@
         <td class="num" data-label="回測：0050 跌的月">{% if row.months %}{{ '{:+.1f}'.format(row.months.down * 100) }}%<span class="muted">（{{ '{:+.1f}'.format(row.months.down_bench * 100) }}%）</span>{% else %}—{% endif %}</td>
         <td data-label="第一次登錄">{{ (row.first[5:7]|int ~ '/' ~ row.first[8:10]|int) if row.first else '—' }}</td></tr>
       {% if row.settings %}<tr class="row-note row-note--keep"><td colspan="9">{{ row.settings }}</td></tr>
+{% endif %}
+      {% if row.other_days %}<tr class="row-note row-note--keep"><td colspan="9">換一天決策：{% if row.other_days.days_ahead <= 2 %}<span class="badge badge--bad">只有 {{ row.other_days.days_ahead }} 天不輸</span>{% else %}五天裡 {{ row.other_days.days_ahead }} 天不輸 0050{% endif %}（9/1 起，<span class="nowrap">{{ row.other_days.at }}</span> 量）。回測 2020-10 起每投入 1 元比 0050 多賺：星期一決策 {{ '{:+.2f}'.format(row.other_days.monday) }} 元、五天平均 {{ '{:+.2f}'.format(row.other_days.mean) }} 元。</td></tr>
 {% endif %}
       {% if row.spec_hash in approved_now %}<tr class="row-note row-note--keep"><td colspan="9"><span class="badge badge--ok">你核准過</span> 要撤銷在這頁最上面。</td></tr>
       {% elif row.tier.startswith('T0') and '候選' not in row.tier and row.reconciled and t.sessions >= t.needed %}<tr class="row-note row-note--keep"><td colspan="9">
