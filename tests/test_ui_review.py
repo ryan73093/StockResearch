@@ -1,4 +1,4 @@
-"""2026-11-15: what the UI review of 11/13–11/14 (docs/ui_review_2026-11-13.md) found and the fixes must keep.
+"""2026-11-15: what the UI review of 11/13–11/14 (docs/archive/ui_review_2026-11-13.md) found and the fixes must keep.
 
 Each test is named after the finding: a number printed on a page opens (E-1), a rule's short name (U4), the month's
 "usable" by both moneys (T-2), the site's own not-found page (E-14), the notes' marks rendered (R-7, E-10), the home

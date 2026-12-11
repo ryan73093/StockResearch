@@ -86,12 +86,17 @@ def plan(entry: dict, cash: float, held: dict[str, int], today: dict[str, float]
     names = {code: row.get("name") or "" for code, row in model.items()}
     for order in entry.get("orders") or []:
         names.setdefault(str(order.get("code")), order.get("name") or "")
-    price = {code: today.get(code) or (row["value"] / row["shares"]) for code, row in model.items()}
+    # 2026-12-11: a stock that did not trade today has no close (the 13:50 file writes its holding as 0): valued at the
+    # session before's close, never an order — a limit of 0 NT$ stopped the page (6108, 6141 on 12/10)
+    no_close = {code for code, row in model.items() if not (today.get(code) or row["value"])}
+    price = {code: today.get(code) or (row["value"] / row["shares"]) or before.get(code) or 0.0
+             for code, row in model.items()}
     unknown = sorted(code for code, shares in held.items() if shares > 0 and code not in price and not today.get(code))
     for code, shares in held.items():
         if shares > 0 and code not in price and today.get(code):
             price[code] = today[code]
-    model_total = float(entry.get("cash") or 0) + sum(float(row["value"]) for row in model.values())
+    model_total = float(entry.get("cash") or 0) + sum(
+        float(row["value"] or row["shares"] * price[code]) for code, row in model.items())
     mine = {code: int(shares) for code, shares in held.items() if shares > 0 and code in price}
     total = float(cash) + sum(shares * price[code] for code, shares in mine.items())
     if model_total <= 0 or total <= 0:
@@ -109,6 +114,9 @@ def plan(entry: dict, cash: float, held: dict[str, int], today: dict[str, float]
         side, shares = ("BUY", diff) if diff > 0 else ("SELL", -diff)
         row = {"code": code, "name": names.get(code, ""), "side": side, "shares": shares, "close": close,
                "amount": round(shares * close), "have": have, "want": want}
+        if code in no_close:
+            waiting.append({**row, "why": "今天沒有成交、沒有收盤價，先不動"})
+            continue
         state = _state(close, before.get(code))
         if (side, state) in (("BUY", "up"), ("SELL", "down")):
             waiting.append({**row, "why": "今天收在漲停，盤後買不到" if side == "BUY" else "今天收在跌停，盤後賣不掉"})

@@ -17,7 +17,8 @@ from quant_platform import docs_guard
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("guard", ["sizes", "long_lines", "handoff", "definitions", "decisions", "paths", "lag"])
+@pytest.mark.parametrize("guard", ["sizes", "long_lines", "handoff", "definitions", "decisions", "paths", "control",
+                                   "sections", "settings", "archive", "lag"])
 def test_the_repository_documents_pass(guard):
     assert getattr(docs_guard, guard)(ROOT) == []
 
@@ -170,3 +171,50 @@ def test_a_document_behind_the_code_fails(tmp_path):
     assert docs_guard.lag(tmp_path, limit=3) == []
     found = docs_guard.lag(tmp_path, limit=2)
     assert found == [f"{name} 落後 3 個改程式的 commit（上限 2）" for name in docs_guard.LAGGING]
+
+
+# --- 2026-12-11: what the guard that passed had let through -----------------------------------------
+def test_a_script_inside_a_command_must_exist(tmp_path):
+    _good(tmp_path)
+    _write(tmp_path, "scripts/stop-research.ps1", "")
+    _write(tmp_path, "README.md", "`scripts\\stop-research.ps1 -Name <流程>`、`powershell -File scripts\\gone.ps1 -X`\n")
+    assert docs_guard.paths(tmp_path) == ["README.md 提到不存在的檔案 1 個：scripts/gone.ps1"]
+
+
+def test_an_eaten_backslash_fails(tmp_path):
+    _good(tmp_path)
+    assert docs_guard.control(tmp_path) == []
+    (tmp_path / "README.md").write_bytes("# 首頁\r\n\r\n跑測試 `scripts\run-tests.ps1`\r\n".encode())
+    assert docs_guard.control(tmp_path) == ["README.md:3 有看不見的控制字元（多半是反斜線被吃掉）"]
+
+
+def test_a_pointer_to_a_missing_section_fails(tmp_path):
+    _good(tmp_path)
+    _write(tmp_path, "REQUIREMENTS.md", "# 需求\n\n## 7. 研究規範\n\n細節見第 7 節。\n")
+    _write(tmp_path, "docs/rules/research.md", "# 研究\n\n- `REQUIREMENTS.md` §7、[需求 §7](../../REQUIREMENTS.md)（D-001）。\n")
+    assert docs_guard.sections(tmp_path) == []
+    _write(tmp_path, "docs/research/conclusions.md", "# 現行結論\n\n見第 9 節。\n")
+    _write(tmp_path, "docs/rules/research.md",
+           "# 研究\n\n- `REQUIREMENTS.md` §8、[需求](../../REQUIREMENTS.md) §9、[需求 §6](../../REQUIREMENTS.md)（D-001）。\n")
+    assert docs_guard.sections(tmp_path) == [
+        "docs/research/conclusions.md 指到不存在的章節：本檔 第 9 節",
+        "docs/rules/research.md 指到不存在的章節：REQUIREMENTS.md 第 6 節、REQUIREMENTS.md 第 8 節、REQUIREMENTS.md 第 9 節"]
+
+
+def test_a_strategy_setting_the_trading_rules_do_not_name_fails(tmp_path):
+    _good(tmp_path)
+    assert docs_guard.settings(tmp_path) == []                              # no engine in this copy
+    _write(tmp_path, "src/quant_platform/research/daily.py",
+           "class DailyRule(BaseModel):\n    model_config = 1\n    top: int = 20\n    event: bool = False\n")
+    _write(tmp_path, "docs/trading_rules.md", "| 前 N 名（`top`） | 每次持有幾檔 |\n")
+    assert docs_guard.settings(tmp_path) == ["docs/trading_rules.md 沒寫的策略設定 1 個：event"]
+
+
+def test_an_archived_document_needs_its_header_and_its_line(tmp_path):
+    _good(tmp_path)
+    assert docs_guard.archive(tmp_path) == []
+    _write(tmp_path, "docs/archive/README.md", "# 歸檔\n\n| `old.md` | 舊的 |\n")
+    _write(tmp_path, "docs/archive/old.md", "> **已停用**：看別的。\n")
+    assert docs_guard.archive(tmp_path) == []
+    _write(tmp_path, "docs/archive/new.md", "# 還沒寫檔頭\n")
+    assert docs_guard.archive(tmp_path) == ["docs/archive/new.md 檔頭沒有寫「已停用」", "docs/archive/README.md 沒有列 new.md"]

@@ -498,7 +498,7 @@ def basis_counts(research_dir: str | Path) -> dict[str, int]:
     return output
 
 
-CHECK_WORDS = {"daily": "每個交易日收盤後決策", "weekly": "每週第一個交易日決策", "monthly": "每月第一個交易日決策",
+CHECK_WORDS = {"daily": "每個交易日收盤後決策", "weekly": "每週第一個交易日決策", "monthly": "每月 5 日決策（遇休市順延）",
                "revenue": "每月 10 日營收公布後決策"}
 EXECUTION_WORDS = {"same": "收盤後決定、當天盤後成交（收盤價 ±0.2%）", "next": "收盤後決定、隔天收盤成交",
                    "open": "收盤後決定、隔天開盤成交", "split": "收盤後決定：賣出在隔天開盤、買進在隔天收盤"}
@@ -518,7 +518,7 @@ SCALE_WORDS = {"v1": "自己的帳戶波動變大就減碼（最多減到四分�
                "taiex_half10": "加權指數連續 10 個交易日收在 200 日均線下才減碼一半，收回均線上就回補",
                "us_hot_half5": "加權指數連續 5 個交易日收在 200 日均線下、或美國景氣過熱（五個讀數三個在高檔）才減碼一半"}
 FILTER_WORDS = {"taiex_200": "加權指數跌破 200 日均線就不持股", "taiex_200s": "加權指數跌破下彎的 200 日均線就不持股",
-                "taiex_10m": "加權指數月底低於 10 個月均線就不持股", "taiex_12m": "加權指數月底低於 12 個月均線就不持股",
+                "taiex_10m": "加權指數月底低於 10 個月均線就不持股", "taiex_12m": "加權指數月底低於 12 個月前就不持股",
                 "taiex_smc": "加權指數的日線結構轉空（收盤跌破波段低點）就不持股，再站上波段高點才買回"}
 RISK_VETO_WORDS = {"dl1": "不買深度風險模型看下跌機率最高的一成", "dl1x": "不買下跌機率最高的一成、持股進到最高的 5% 就賣",
                    "r3": "不買同波動群裡風險最高的一成", "meta1": "不買後設模型預期會輸 0050 的",
@@ -573,7 +573,7 @@ def describe_daily(spec: dict) -> list[str]:
     if spec.get("switching") == "cost1":
         lines.append("看成本才換股：要賣的持股，只有換成排名更前的股票扣掉一來一回的成本仍划算才換")
     if spec.get("exclude", "none") != "none":
-        lines.append("否決：" + VETO_WORDS.get(spec["exclude"], "不買新聞事件排除的股票" if spec["exclude"] == "v1" else spec["exclude"]))
+        lines.append("否決：" + VETO_WORDS.get(spec["exclude"], "不買樂透型股票（波動最高、近月單日漲最多）" if spec["exclude"] == "v1" else spec["exclude"]))
     if spec.get("risk_veto", "none") != "none":
         lines.append("風險否決：" + RISK_VETO_WORDS.get(spec["risk_veto"], spec["risk_veto"]))
     if spec.get("news_veto", "none") == "v1":
@@ -589,7 +589,7 @@ def describe_daily(spec: dict) -> list[str]:
     if spec.get("vol_scale", "none") != "none":
         lines.append("減碼：" + SCALE_WORDS.get(spec["vol_scale"], spec["vol_scale"]))
     if spec.get("account_filter", "none") == "own_200":
-        lines.append("自己的帳戶跌破 200 日均線就先不持股")
+        lines.append("自己的帳戶跌破 200 日均線就換成 0050（舊設計）")
     if spec.get("bear_factors"):
         lines.append("大盤在 200 日均線下時改用：" + "＋".join(label(name) for name in spec["bear_factors"]) + " 排名")
     if spec.get("exit_model", "none") != "none":
@@ -689,13 +689,13 @@ def _settings_rows(spec: dict) -> list[dict[str, str]]:
     if spec.get("vol_scale", "none") != "none":
         market.append(str(SCALE_WORDS.get(spec["vol_scale"], spec["vol_scale"])))
     if spec.get("account_filter", "none") == "own_200":
-        market.append("自己的帳戶跌破 200 日均線就先不持股")
+        market.append("自己的帳戶跌破 200 日均線就換成 0050（舊設計）")
     if spec.get("bear_factors"):
         market.append("加權指數在 200 日均線下時改用「" + "＋".join(label(name) for name in spec["bear_factors"]) + "」排名")
     rows.append(("大盤不好時", "；".join(market) or "沒有設：大盤下跌時照常滿倉", "減碼空出來的錢放現金，不買別的"))
     vetoes = []
     if spec.get("exclude", "none") != "none":
-        vetoes.append(str(VETO_WORDS.get(spec["exclude"], "不買新聞事件排除的股票" if spec["exclude"] == "v1" else spec["exclude"])))
+        vetoes.append(str(VETO_WORDS.get(spec["exclude"], "不買樂透型股票（波動最高、近月單日漲最多）" if spec["exclude"] == "v1" else spec["exclude"])))
     if spec.get("risk_veto", "none") != "none":
         vetoes.append(str(RISK_VETO_WORDS.get(spec["risk_veto"], spec["risk_veto"])))
     if spec.get("news_veto", "none") == "v1":

@@ -1,9 +1,10 @@
 # 歸檔文件
 
-這些是停用的舊文件，保留作歷史參考，**內容不是現行規則**。上半是 2026-09-30 重新規劃前的研究平台（v2.2–v3.9）；2026-12-07 再搬進 15 份（D-065），每份檔頭寫了現行的看哪裡。
+這些是停用的舊文件，保留作歷史參考，**內容不是現行規則**。上半是 2026-09-30 重新規劃前的研究平台（v2.2–v3.9）；2026-12-07 起陸續再搬進來（D-065），每份檔頭寫了現行的看哪裡。
 
 | 檔案 | 內容 | 取代文件 |
 |---|---|---|
+| `README-v3.9.md` | 2026-10-04 以前的專案首頁 | `README.md` |
 | `development-roadmap-v2.2.md` | 九階段研究平台藍圖（2026-07-18） | `docs/development_roadmap.md` |
 | `module-status-v2.7-v3.9.md` | v2.3–v3.9 各版交付紀錄與模組狀態 | `DEVELOPMENT_HISTORY.md`（2026-09-30 起） |
 | `platform-progress-v3.8.md` | v3.8 模組能力與效益表 | `docs/system_architecture.md` 的模組現況表 |
@@ -16,3 +17,7 @@
 | `product-direction-review-2026-09-29.md`、`research-data-gap-audit-2026-08-22.md` | 一次性的檢討（含已作廢的 0050 核心配置） | `REQUIREMENTS.md`、`docs/rules/research.md` |
 | `agents_mapping_2026-11-11.md`、`p1_discussion_2026-11-13.md` | 規則搬家對照表、P1 討論題目（都已定案） | `docs/decisions.md` |
 | `development-roadmap-2026-12-10.md`、`research-criteria-2026-12-10.md`、`system-architecture-2026-12-10.md` | 路線圖、判定準則、系統架構在 2026-12-10 整理前的全文（已完成的階段、舊設計的關卡、10 月的圖與模組表） | `docs/development_roadmap.md`、`docs/research/criteria.md`、`docs/system_architecture.md` |
+| `problem_register_2026-11-11.md`、`system_review_2026-11-10.md` | 11 月的系統檢討與問題清冊（都處理過） | `docs/development_handoff.md`、`docs/decisions.md` |
+| `ui_review_2026-11-13.md` | 11/13 的介面檢查（已定案、已修） | `docs/rules/ui.md` |
+| `rag-knowledge-v3.5.md`、`google-trends.md` | 暫停模組的說明 | `REQUIREMENTS.md` §13；`docs/video-knowledge.md` |
+| `requirements-old-design-2026-12-11.md` | 需求文件裡停用的舊設計與已完成的遷移 | `REQUIREMENTS.md` |

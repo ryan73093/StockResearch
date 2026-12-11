@@ -1,3 +1,5 @@
+> **已停用（2026-12-11 搬進 archive）**：Google Trends 模組暫停中（`REQUIREMENTS.md` §13），頁面 `/google-trends` 與匯入腳本還在，要用時照這份操作。
+
 # Google Trends point-in-time 匯入
 
 Google Trends 官方 API 目前仍是限量 alpha，平台不依賴非官方、可能隨時改版的網頁端點。現階段支援匯入 Google Trends 網頁「搜尋熱度隨時間變化」圖表下載的 CSV；取得 alpha 權限後，可在不改變儲存與研究語意的前提下補上線上 Provider。

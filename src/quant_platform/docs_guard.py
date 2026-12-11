@@ -1,5 +1,5 @@
 """2026-11-11 (使用者：D 要能確保後續文件開發後也要能維持文件的穩定、ai 要能讀對資料、省 token;
-docs/problem_register_2026-11-11.md「D 的設計」第 4 點): the documents' guard. ``tests/test_docs_guard.py`` runs it on
+docs/archive/problem_register_2026-11-11.md「D 的設計」第 4 點): the documents' guard. ``tests/test_docs_guard.py`` runs it on
 every test run and the 16:00 check (``research/invariants.py``) every day, so the documents cannot grow back into
 what they were on 11-11 (AGENTS.md 14,609 characters loaded into every conversation, a handoff of six dated blocks,
 T0 defined in five places, the roadmap 63 commits and the architecture 286 behind).
@@ -18,13 +18,18 @@ What it holds the documents to:
   by AGENTS.md or a ``docs/rules`` file (none dropped) unless it is retired — a line ``- 狀態：已退役`` in its entry
   (finished or wholly replaced, D-065) — and a retired one is not cited by the rules; AGENTS.md names every
   ``docs/rules`` file;
-- every file a living document names in backticks exists;
+- every file a living document names in backticks exists, the scripts inside a command included;
+- 2026-12-11 (使用者：完整檢查所有文件; what a guard that passed had let through): no control character (README's test
+  command had lost its ``\\r``), no pointer to a section that is not there (「見第 9 節」, ``docs/trading_rules.md`` §7),
+  every setting of ``DailyRule`` named in the trading rules, every file of ``docs/archive`` headed 已停用 and listed
+  in its README — and ``README.md`` is held to all of this too;
 - the roadmap and the architecture are not more than ``LAG_LIMIT`` code commits behind HEAD.
 
 Characters are counted as Python counts them (``len``): what a conversation loads."""
 
 from __future__ import annotations
 
+import ast
 import re
 import shutil
 import subprocess
@@ -63,6 +68,18 @@ DATED = re.compile(r"\d{4}-\d{2}-\d{2}")
 CODE = re.compile(r"`([^`\n]+)`")
 # code and documents (data files such as .json or .parquet are named relative to instance/research, not the repository)
 PATHLIKE = re.compile(r"^[\w.\-/\\]+\.(?:py|md|ps1|toml|txt|html|css|js|ya?ml|cfg|ini|bat|cmd)$")
+SCRIPT = re.compile(r"(?<![\w./\\-])scripts[\\/][\w.\-\\/]+?\.(?:ps1|py|js)\b")
+CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f]")
+TRADING = "docs/trading_rules.md"
+ENGINE = "src/quant_platform/research/daily.py"
+ARCHIVE = "docs/archive"
+NUMBERED = re.compile(r"^#{2,3} (\d+)\.", re.MULTILINE)
+SECTION = r"(?:§ ?|第 ?)(\d+)"
+# 「見第 9 節」 of the document itself; `docs/x.md` §7; [需求](x.md) §7 or [需求 §7](x.md); 交易需知 §7
+OWN_SECTION = re.compile(r"見第 ?(\d+) ?節")
+NAMED_SECTION = (re.compile(r"`([\w./\-]+\.md)`\s*" + SECTION), re.compile(r"\]\(([\w./\-]+\.md)\)\s*" + SECTION))
+LINKED_SECTION = re.compile(r"\[[^\]\n]*?§ ?(\d+)\]\(([\w./\-]+\.md)\)")
+TRADING_SECTION = re.compile(r"交易需知[」）]?\s*" + SECTION)
 DATA_PREFIXES = ("instance/", ".runtime/", ".venv/", "build/", ".env")
 
 
@@ -78,7 +95,7 @@ def rules_files(root: Path) -> list[Path]:
 
 def living(root: Path) -> list[Path]:
     """The documents that state how things are now (not the records that only grow, the archive or a dated review)."""
-    found = [root / AGENTS, root / "REQUIREMENTS.md", *sorted((root / "docs").rglob("*.md"))]
+    found = [root / AGENTS, root / "README.md", root / "REQUIREMENTS.md", *sorted((root / "docs").rglob("*.md"))]
     output = []
     for path in found:
         name = path.relative_to(root).as_posix()
@@ -209,6 +226,9 @@ def named_paths(text: str) -> list[str]:
     ``docs/decisions.md:12``), without placeholders, globs or commands."""
     found = []
     for raw in CODE.findall(text):
+        if " " in raw.strip():                         # a command: the scripts it runs
+            found += [name.replace("\\", "/") for name in SCRIPT.findall(raw)]
+            continue
         token = raw.strip().replace("\\", "/")
         token = re.sub(r":\d+(?:-\d+)?$", "", token).split("#")[0]
         if not token or any(mark in token for mark in "<>*{}…$% ") or "..." in token or ":" in token:
@@ -247,6 +267,71 @@ def paths(root: Path) -> list[str]:
     return wrong
 
 
+def control(root: Path) -> list[str]:
+    """A control character in a document: a backslash some shell or script ate (``\\run`` became a carriage return)."""
+    wrong = []
+    for path in [*living(root), *(root / name for name in RECORDS if (root / name).is_file())]:
+        text = path.read_bytes().decode("utf-8", errors="replace").replace("\r\n", "\n")
+        found = CONTROL.search(text)
+        if found:
+            line = text.count("\n", 0, found.start()) + 1
+            wrong.append(f"{path.relative_to(root).as_posix()}:{line} 有看不見的控制字元（多半是反斜線被吃掉）")
+    return wrong
+
+
+def sections(root: Path) -> list[str]:
+    """A pointer to a numbered section that the document it names does not have."""
+    def numbers(path: Path) -> set[str]:
+        return set(NUMBERED.findall(path.read_text(encoding="utf-8")))
+
+    def target(page: Path, name: str) -> Path | None:
+        return next((path for path in (page.parent / name, root / name, root / "docs" / name) if path.is_file()), None)
+
+    wrong = []
+    for page in living(root):
+        text = page.read_text(encoding="utf-8")
+        pointers = [(page, number) for number in OWN_SECTION.findall(text)]
+        for pattern in NAMED_SECTION:
+            pointers += [(target(page, name), number) for name, number in pattern.findall(text)]
+        pointers += [(target(page, name), number) for number, name in LINKED_SECTION.findall(text)]
+        if (root / TRADING).is_file():
+            pointers += [(root / TRADING, number) for number in TRADING_SECTION.findall(text)]
+        missing = {f"{'本檔' if path == page else path.name} 第 {number} 節"
+                   for path, number in pointers if path and number not in numbers(path)}
+        if missing:
+            wrong.append(f"{page.relative_to(root).as_posix()} 指到不存在的章節：{'、'.join(sorted(missing)[:6])}")
+    return wrong
+
+
+def settings(root: Path) -> list[str]:
+    """Every setting of a strategy (the fields of ``DailyRule``) is named in the trading rules, where the criteria
+    send the reader for what each one means."""
+    source, page = _read(root, ENGINE), _read(root, TRADING)
+    if not source or not page:
+        return []
+    rule = next((node for node in ast.parse(source).body if isinstance(node, ast.ClassDef) and node.name == "DailyRule"), None)
+    fields = [node.target.id for node in rule.body if isinstance(node, ast.AnnAssign)
+              and isinstance(node.target, ast.Name) and node.target.id != "model_config"] if rule else []
+    missing = [name for name in fields if not re.search(rf"`{name}\b", page)]
+    return [f"{TRADING} 沒寫的策略設定 {len(missing)} 個：{'、'.join(missing[:8])}"] if missing else []
+
+
+def archive(root: Path) -> list[str]:
+    """An archived document says at its top that it is not in use, and the archive's README lists it."""
+    folder = root / ARCHIVE
+    if not folder.is_dir():
+        return []
+    listed, wrong = _read(root, f"{ARCHIVE}/README.md"), []
+    for path in sorted(folder.glob("*.md")):
+        if path.name == "README.md":
+            continue
+        if "已停用" not in path.read_text(encoding="utf-8")[:200]:
+            wrong.append(f"{ARCHIVE}/{path.name} 檔頭沒有寫「已停用」")
+        if f"`{path.name}`" not in listed:
+            wrong.append(f"{ARCHIVE}/README.md 沒有列 {path.name}")
+    return wrong
+
+
 def _git() -> str | None:
     found = shutil.which("git")
     if found:
@@ -281,5 +366,6 @@ def lag(root: Path, limit: int = LAG_LIMIT) -> list[str]:
 
 def problems(root: str | Path, with_git: bool = True) -> list[str]:
     root = Path(root)
-    found = [*sizes(root), *long_lines(root), *handoff(root), *definitions(root), *decisions(root), *paths(root)]
+    found = [*sizes(root), *long_lines(root), *handoff(root), *definitions(root), *decisions(root), *paths(root),
+             *control(root), *sections(root), *settings(root), *archive(root)]
     return found + (lag(root) if with_git else [])

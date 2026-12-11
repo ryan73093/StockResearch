@@ -1,4 +1,4 @@
-"""2026-11-11 (docs/problem_register_2026-11-11.md「D 的設計」第 3 點：狀態由程式印出；P9：回報只引用輸出):
+"""2026-11-11 (docs/archive/problem_register_2026-11-11.md「D 的設計」第 3 點：狀態由程式印出；P9：回報只引用輸出):
 ``python -m quant_platform.research status`` — what the handoff used to say by hand ("現況"), read from the files
 the platform keeps, each date set against what the exchange's calendar says it should be.
 

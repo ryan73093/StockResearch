@@ -1,3 +1,5 @@
+> **已停用**：這是舊文件，內容不是現行規則，不要照做。現行的看 `docs/system_architecture.md`。
+
 # AI Quant Platform：目前進度、效益與待開發項目
 
 更新版本：v3.8.0

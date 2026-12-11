@@ -14,7 +14,7 @@
 {% if error %}<p class="form-error" role="alert"><strong>沒有儲存：</strong>{{ error }}</p>{% endif %}
 {# 2026-11-15 (D-046 第 9 項；介面檢查 U2、P-1): this page is used only after going live, and it says so #}
 <section class="card prelaunch" data-notab>
-  <p><span class="badge badge--warn">上線以後才會用到</span>　這一頁是「真的拿錢照做」時設定每月投入用的。<b>現在沒有任何個股規則可以上線</b>：要規則是 T0（第一次判定在 {{ first_t0[:10] }} 收盤後）、再由你核准（在研究 ›「T0 判定清單」核准；核准的規則接進這一頁還沒做）。下面目前只能選舊的 0050／債券基準——它們是拿來比較的對照組，不是研究找到的策略；核准的規則之後會出現在「採用策略」。研究走到哪一步看<a href="/">首頁的六步</a>，照某個規則今天要買賣什麼（只能看）在<a href="/research/my-orders">研究 › 今天我的帳戶要買賣什麼</a>。</p>
+  <p><span class="badge badge--warn">上線以後才會用到</span>　這一頁是「真的拿錢照做」時設定每月投入用的。個股規則要是 T0、再由你在<a href="/research/t0-list?page=1">T0 判定清單</a>核准，才會出現在下面的「採用策略」；選了它，首頁每個交易日 13:50 以後照它列委託。其他可選的 0050／債券基準是拿來比較的對照組，不是研究找到的策略。研究走到哪一步看<a href="/">首頁的六步</a>，照某個規則今天要買賣什麼（只能看）在<a href="/research/my-orders">研究 › 今天我的帳戶要買賣什麼</a>。</p>
 </section>
     {% if preview %}
     <section class="card card--highlight order-1" id="plan-preview">
@@ -131,7 +131,7 @@
     <section class="card card--quiet order-4">
       <div class="card__head"><h2>說明</h2></div>
       <ul class="rules">
-        <li>策略目前只能選內建的 0050／債券基準（對照組）。研究找到的個股規則要成為 T0、再由你核准，才會出現在這裡（<a href="/project/trading">交易需知</a>第 7 節「可以上線」）。</li>
+        <li>可以選內建的 0050／債券基準（對照組），或你核准的 T0 規則；還沒核准過，這裡就沒有個股規則（<a href="/project/trading">交易需知</a>第 7 節「可以上線」）。</li>
         <li>可承受回撤是每日建議的風險上限：帳戶從高點回落到它的 8 成時，今日頁會提醒；不會自動賣出。</li>
         <li>每個基準旁邊的年化與回撤，是那個基準自己的回測期間（寫在數字前面），期間不同不能直接比。回測數字只作參考。</li>
         <li>平台永遠不會自己下單；「今日」只列出建議，成交後由你到「持倉」回報。</li>

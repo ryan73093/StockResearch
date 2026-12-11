@@ -10,56 +10,26 @@
 - 0050 只當比較基準，不放進策略。
 - 不要只差一點參數的相似策略：先找出哪些因子強、哪些弱，再組出彼此不同的策略。
 
-## 2. 架構
+## 2. 每一步是哪個程式
 
-```mermaid
-flowchart LR
-  subgraph data[資料]
-    twse[證交所 / 櫃買官方<br/>ETF 日線、全市場日行情、除權息、盤後零股<br/>每個交易日 15:15 追加]
-    yahoo[Yahoo 交叉核對]
-    syn[合成回填<br/>00631L 上市前]
-  end
-  subgraph rules[規則]
-    spec[StrategySpec<br/>ETF 規則]
-    stock[StockRule<br/>個股因子規則]
-    ai[AI 研究員<br/>每週六最多提 2 個規則]
-  end
-  subgraph engine[回測引擎]
-    cash[標準現金流<br/>每月 5 日 1 萬]
-    costs[成本與成交<br/>手續費、證交稅、收盤±20bps]
-    windows[滾動 3 / 5 年視窗]
-  end
-  subgraph gates[關卡]
-    dev[資料從 2015-06 起<br/>2015-06～2020-09 只參考]
-    val[門檻與分級<br/>看 2020-10 以後的視窗]
-    hold[每月重評<br/>不設只跑一次的最終驗證期]
-    fwd[串接前向 60 個交易日<br/>兩種錢都不輸 0050]
-    user[使用者核准]
-  end
-  subgraph records[紀錄]
-    reg[trials.jsonl<br/>只追加、雜湊串鏈]
-    rep[reports/*.json]
-    stats[stats/*.json<br/>DSR、PBO]
-    ledger[promotions.jsonl]
-    pool[研究選手池頁 + JSON]
-    sfwd[forward/stocks/log.jsonl<br/>個股規則前向觀察]
-  end
-  twse --> engine
-  yahoo -.核對.-> twse
-  syn --> engine
-  spec --> engine
-  stock --> engine
-  ai --> spec
-  engine --> dev --> val --> hold --> fwd --> user
-  engine --> reg --> rep --> stats
-  gates --> ledger
-  reg --> pool
-  ledger --> pool
-  val -.兩段都贏的個股規則.-> sfwd
-  sfwd --> pool
-```
+流程圖看[系統架構](../system_architecture.md)圖 4；這裡只列每一步的程式。
 
-模組：`research/history/`（資料）、`research/spec.py`（ETF 規則）、`research/stock_rules.py`（個股規則）、`research/engine.py` 與 `research/legacy_challenger.py`（回測）、`research/compare.py`（對基準）、`research/registry.py`（試驗登錄）、`research/significance.py` 與 `statistics.py`（檢定）、`research/promotion.py`（關卡與帳本）、`research/pool.py`（選手池）、`research/agent/`（AI 研究員）、`research/forward.py`（ETF 前向模擬）、`research/stock_forward.py`（個股規則前向觀察）。
+| 步驟 | 程式 |
+|---|---|
+| 抓資料、整理成研究資料 | `research/history/__main__.py` 與同資料夾的各來源 |
+| 因子強弱、新穎性、事件研究 | `research/factors.py`；有沒有偷看用 `research/leakcheck.py` |
+| 規則的設定與回測引擎 | `research/daily.py`（`DailyRule`、`simulate_daily`） |
+| 機器學習與深度學習的分數 | `research/model.py`、`research/model_deep2.py` |
+| 大搜尋 | `research/scan.py`、`research/scan_full.py` |
+| 試驗登錄與多重檢定 | `research/registry.py`、`research/significance.py` |
+| 每月滾動的名單 | `research/rolling.py` |
+| 前向帳戶與串接紀錄 | `research/stock_forward.py` |
+| 今天的盤後單 | `research/after_close.py` |
+| 選手池、分級與排序 | `research/pool.py` |
+| 核准 T0、接進計畫 | `research/approvals.py`、`research/plan_rules.py` |
+| AI 研究員（每週最多 2 個規則） | `research/agent/daily_researcher.py` |
+
+2026-10-04 以前的 ETF 規則與它的晉級流程（`research/spec.py`、`research/engine.py`、`research/promotion.py`、`research/forward.py`）已停用，程式留著、不拿來做新研究。
 
 ## 3. 資料
 
@@ -68,11 +38,11 @@ flowchart LR
 | 資料 | 來源 | 位置（`instance/research` 底下） |
 |---|---|---|
 | 上市、上櫃個股與 ETF 日線（含後來下市的） | 證交所、櫃買每日收盤行情 | `history/stocks`、`history/daily` |
-| 除權息、分割、減資 | 證交所、櫃買 | `history/raw` |
-| 交易所的漲跌停價 | 證交所、櫃買 | `history/raw` |
+| 除權息、分割、減資 | 證交所、櫃買 | `history/actions.json`、`history/raw` |
+| 交易所的漲跌停價 | 證交所、櫃買 | `history/limits` |
 | 盤後零股成交分布 | 證交所 | `history/odd_lot.json` |
-| 籌碼、借券、注意與處置、集保、月營收、財報 | 證交所、櫃買、集保、開放資料 | `history/raw` |
-| FinMind 付費資料（分點、融資維持率等） | FinMind；方案 2026-11-21 到期，資料停在 11/20 | `history/raw/finmind` |
+| 籌碼、借券、注意與處置、月營收；集保；財報 | 證交所、櫃買、集保、開放資料 | `history/chips`；`history/tdcc`；`history/fundamentals` |
+| FinMind 付費資料（分點、融資維持率等） | FinMind；方案 2026-11-21 到期，資料停在 11/20 | `history/paid`、`history/branches` |
 | 美國市場與景氣資料 | 公開來源，每天早上更新 | 看系統頁「資料品質」 |
 | 新聞 | 只能從開始收集那天起前向觀察，不能回測 | — |
 

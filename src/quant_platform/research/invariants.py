@@ -518,7 +518,7 @@ def run(research: str | Path, today: date, backups: Path | None = None,
     watch = decay_watch.latest(research)
     watched = date.fromisoformat(str(watch["at"])[:10]) if watch else None
     weak = decay_watch.flagged(watch)
-    checks.append(_check("因子與模型衰減監控 8 天內算過", "docs/problem_register_2026-11-11.md P7：沒有衰退監控",
+    checks.append(_check("因子與模型衰減監控 8 天內算過", "docs/archive/problem_register_2026-11-11.md P7：沒有衰退監控",
                          watched is not None and (today - watched).days <= 8,
                          f"{str(watch['at'])[:16]} 算：{len(watch.get('factors') or {})} 個因子與模型，變弱或反過來了 {len(weak)} 個"
                          if watch else "還沒算過（每週六 07:30）"))
@@ -616,14 +616,14 @@ def run(research: str | Path, today: date, backups: Path | None = None,
         checks.append(_check(name, source, False, f"沒辦法檢查：{str(exc)[:120]}"))
     # 2026-11-12: the check above was green on the days seven steps died of MemoryError or CUDA out of memory
     died = memory_errors(research, now=now.replace(tzinfo=None) if now is not None and now.tzinfo else now)
-    checks.append(_check("過去 24 小時沒有步驟因為記憶體不足而失敗", "docs/problem_register_2026-11-11.md P5：7 個步驟記憶體錯誤，檢查卻是綠的",
+    checks.append(_check("過去 24 小時沒有步驟因為記憶體不足而失敗", "docs/archive/problem_register_2026-11-11.md P5：7 個步驟記憶體錯誤，檢查卻是綠的",
                          not died, (f"{len(died)} 個：" + "；".join(f"{item['log']}（{item['what']}）" for item in died[:3]))
                          if died else "沒有"))
     # 2026-11-12: the worker's jobs that ended on an error (scheduler/failures.py)
     from quant_platform.scheduler import failures as job_failures
 
     failed_jobs = job_failures.recent(research.parent, now=now)
-    checks.append(_check("過去 24 小時排程工作沒有失敗", "docs/problem_register_2026-11-11.md P6：模型重訓連續九晚失敗沒有人知道",
+    checks.append(_check("過去 24 小時排程工作沒有失敗", "docs/archive/problem_register_2026-11-11.md P6：模型重訓連續九晚失敗沒有人知道",
                          not failed_jobs, (f"{len(failed_jobs)} 個：" + "；".join(
                              f"{item['name']}（{item['at'][5:10].replace('-', '/')} {item['at'][11:16]}）：{item['error'][:80]}"
                              + (f"（{item['times']} 次）" if int(item["times"]) > 1 else "") for item in failed_jobs[:3]))
@@ -632,18 +632,18 @@ def run(research: str | Path, today: date, backups: Path | None = None,
     from quant_platform.research import daily as daily_module
 
     wanted_end = cutoff_for(today)
-    checks.append(_check("選手池的回測終點是當月的截止日", "docs/system_review_2026-11-10.md 根本原因 3：RECENT_END 寫死",
+    checks.append(_check("選手池的回測終點是當月的截止日", "docs/archive/system_review_2026-11-10.md 根本原因 3：RECENT_END 寫死",
                          daily_module.RECENT_END == wanted_end,
                          wanted_end.isoformat() if daily_module.RECENT_END == wanted_end else
                          f"回測終點 {daily_module.RECENT_END}，當月截止日 {wanted_end}：改 daily.RECENT_END 並部署，再啟動 monthend_a、monthend_b 把選手池重跑到新的終點（不會自己重跑）"))
     # 2026-11-12: with no channel every failure notification ended as "disabled" — red until LINE or the mail is set
     try:
         channel = notification_channel()
-        checks.append(_check("失敗通知有管道可以送出", "docs/problem_register_2026-11-11.md P6：失敗通知沒有管道",
+        checks.append(_check("失敗通知有管道可以送出", "docs/archive/problem_register_2026-11-11.md P6：失敗通知沒有管道",
                              channel is not None, {"line": "LINE", "email": "信箱"}.get(channel or "",
                              "LINE 與信箱都沒有設定：.env 要填 EMAIL_ENABLED、SMTP_HOST、SMTP_FROM、REPORT_EMAIL_TO（與帳號密碼），或 LINE 的三項")))
     except Exception as exc:                            # noqa: BLE001 - not able to look is reported, not hidden
-        checks.append(_check("失敗通知有管道可以送出", "docs/problem_register_2026-11-11.md P6", False, f"沒辦法檢查：{str(exc)[:120]}"))
+        checks.append(_check("失敗通知有管道可以送出", "docs/archive/problem_register_2026-11-11.md P6", False, f"沒辦法檢查：{str(exc)[:120]}"))
     # 2026-11-02: the paid tables were downloaded once and stopped on 10-21/22; 147 forward accounts read them (directly
     # or through models J-P) and decided on "no block trade, no branch buying" for eight sessions before anyone saw it
     checks.append(paid_check(research, today, now))

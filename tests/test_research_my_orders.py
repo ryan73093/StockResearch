@@ -47,6 +47,17 @@ def test_a_stock_closed_at_its_limit_is_not_an_order():
     assert [row["code"] for row in result["buys"]] == ["2222"] and not result["sells"]
 
 
+def test_a_stock_without_a_close_today_is_not_an_order():
+    """2026-12-11: the 12/10 file held two stocks at value 0 (no trade that day); the limit came out as 0 NT$ and the
+    page answered 500. Valued at the session before's close, named, and not ordered — held by the owner or not."""
+    entry = _entry([("1111", 100, 100.0), ("2222", 100, 0.0)])
+    result = my_orders.plan(entry, 20_000, {}, {"1111": 100.0}, {"1111": 99.0, "2222": 100.0})
+    assert [row["code"] for row in result["buys"]] == ["1111"] and result["buys"][0]["shares"] == 98   # half, not all
+    assert [(row["code"], row["why"]) for row in result["waiting"]] == [("2222", "今天沒有成交、沒有收盤價，先不動")]
+    held = my_orders.plan(entry, 0, {"2222": 500}, {"1111": 100.0}, {})                   # nor known the day before
+    assert not held["ok"] or not held["sells"]
+
+
 def test_a_small_difference_is_left_alone():
     entry = _entry([("1111", 1000, 100.0)])
     result = my_orders.plan(entry, 1_600, {"1111": 990}, {"1111": 100.0})

@@ -1,6 +1,6 @@
 # 交易研究分析平台（StockResearch）
 
-單人使用的台股研究平台：用同樣的現金流（30 萬＋每月 1 萬）找出不輸「全部買 0050」的個股策略，每個交易日 13:50 前給盤後零股的買賣建議。真實下單永久關閉，平台只做研究與建議。
+單人使用的台股研究平台：用同樣的現金流（30 萬＋每月 1 萬）找出不輸「全部買 0050」的個股策略，每個交易日 13:50 起給盤後的買賣建議。真實下單永久關閉，平台只做研究與建議。
 
 ## 文件
 
@@ -29,7 +29,7 @@
 | 更新網站的程式 | `scripts\deploy.ps1` |
 | 啟動、停止服務 | `scripts\start-services.ps1`、`scripts\stop-services.ps1` |
 | 啟動、停止研究流程 | `scripts\start-research.ps1 -Name <流程>`、`scripts\stop-research.ps1 -Name <流程> -Reason <原因>` |
-| 跑測試 | `scriptsun-tests.ps1` |
+| 跑測試 | `scripts\run-tests.ps1` |
 | 確認外網 | `scripts\check-public.ps1` |
 
 網站在本機 `http://127.0.0.1:5000`；外網經 Cloudflare Tunnel，用 Home 統一登入。資料庫是 SQLite（`instance/quant_platform.db`），研究資料是 Parquet（`instance/research`）。

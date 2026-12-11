@@ -169,7 +169,7 @@ TOOL_GROUPS = (
         "title": "市場與個股", "badge": "", "badge_class": "", "paused": False,
         "tools": (
             ("/market", "市場總覽（新版）", "大盤與 200 日均線、市場寬度、產業、漲跌與成交值排行；舊版在 /market/legacy"),
-            ("/stock", "個股（新版）", "K 線、35 個因子的全市場排名、前向觀察持有；舊版單股研究在 /stocks"),
+            ("/stock", "個股（新版）", "K 線、每個因子的全市場排名、前向觀察持有；舊版單股研究在 /stocks"),
             ("/universe", "股票池", "新增、停用與排程標的"),
         ),
     },
@@ -197,7 +197,7 @@ TOOL_GROUPS = (
         ),
     },
     {
-        "title": "暫停中的模組", "badge": "S8 決定去留", "badge_class": "badge--warn", "paused": True,
+        "title": "暫停中的模組", "badge": "暫停開發", "badge_class": "badge--warn", "paused": True,
         "tools": (
             ("/holdings?paper=1#paper", "舊版 AI 模擬帳戶", "舊版盤後 AI 的模擬持股，2026-10-04 起暫停"),
             ("/rl-lab", "強化學習", "PPO／DQN 研究"),
@@ -428,7 +428,7 @@ def start_view(research_dir: Path) -> dict[str, object]:
          "text": ("串接滿 60 個交易日、兩種算法都不輸 0050 才是 T0；"
                   + (f"第一次判定在 {first.month}/{first.day} 收盤後，之後每天收盤後重算。" if wait["reached"]
                      else f"第一次可能在 {first.month}/{first.day} 收盤後。")
-                  + "T0 要你核准才算可以上線（在研究 ›「T0 判定清單」核准）；「今日」的建議還沒接上，平台永遠不會自己下單。"),
+                  + "T0 要你核准才算可以上線（在研究 ›「T0 判定清單」核准）；核准後在計畫頁選它，首頁就每天照它列委託。平台永遠不會自己下單。"),
          "href": "/project/trading"},
     ]
     red = state["checks"].get("red") or []
@@ -2407,7 +2407,7 @@ def create_v2_blueprint(dependencies) -> Blueprint:
         access_on = dependencies.settings.auth_mode == "cloudflare-access"
         items.append({
             "label": "外網發布",
-            "state": "Cloudflare Access" if access_on else "僅限本機",
+            "state": "Home 統一登入" if access_on else "僅限本機",
             "badge": "badge--ok" if access_on else "",
             "detail": dependencies.settings.public_url or "stockresearch.pimi-sunsun.com（設定中）",
         })

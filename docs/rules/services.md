@@ -5,12 +5,12 @@
 ## 主機上的其他專案
 
 - 主機同時跑其他專案（VectorDB、AutoLayout、YtSummary、其他 `cloudflared`）；只操作核對過的本專案程序（D-024）。
-- 操作前核對 PID、執行檔完整路徑（`.venv\Scripts\quant-*.exe`）、命令列、port（5000、8000）。
+- 操作前核對 PID、命令列（要有本專案 `.venv\Scripts\quant-*.exe` 的完整路徑）、port（5000、8000）；別的專案用同一個 `python.exe`，只看執行檔分不出來。
 - 無法確認身分時先蒐集證據，不要停止程序。
 - 動到共用的服務（DBQdrant、Home、cloudflared）前先看會不會影響其他專案（D-024）。
 - AI API 平台（`C:\Dev\AiApiPlatform`）只改本專案自己的 `.env`，不改平台的設定或別名（D-052）。
 - 平台沒在跑時照「沒有呼叫模型」記錄，不改連供應商（D-052）。
-- 專案在 `C:\Dev\StockResearch`；舊資料夾 `C:\Users\皮咪\Project\StockResearch` 不改也不跑（D-024）。
+- 專案在 `C:\Dev\StockResearch`（D-024）。
 
 ## 啟停與部署
 
