@@ -238,7 +238,7 @@ def run(base: Path, research: Path, costs, sizes: list[int], holds=HOLDS, count:
             for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     traded = progress.get("account") == "traded"
     if traded:                                # 2026-12-11: ranked by the money from 2020-10, the weekly ones by five weekdays
-        chosen, _skipped, earlier = pick(research, arrays, load_market(folder / "arrays"), costs, rows, count=count, job=job)
+        chosen, _skipped, earlier = pick(research, folder, arrays, load_market(folder / "arrays"), costs, rows, count=count, job=job)
     else:
         seeds = earlier_finalists(research)
         earlier = len(seeds)

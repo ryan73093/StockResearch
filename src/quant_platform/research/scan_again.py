@@ -2,10 +2,11 @@
 searches since 11/19 kept, judged again with the account traded as the engine trades (``scan_traded``).
 
 Stage 1: each setting walks once on its own calendar; the platform's gate is read from its daily returns
-(``scan_traded.owner_gate``) and the ones that pass are written block by block, so a stopped run goes on. Stage 2: the
+(``scan_traded.owner_gate``) and the ones that pass are written block by block with their daily excess, so a stopped run
+goes on. Stage 2: the
 weekly settings with the most money from 2020-10 walk once more on each of Monday … Friday, a fifth of the money each, and
 are ranked by that split account — a daily setting by its own. Stage 3: each set of signals by its best setting, best
-first, skipping any whose daily excess moves with one already taken or with a rule of the pool that already passes; the
+first while ahead of 0050, skipping any whose daily excess moves with one already taken or with a rule of the pool that already passes; the
 chosen run in the full engine and are registered."""
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ import numpy as np
 VERSION = "scan-again-1.0.0"
 FROM = "20261119"               # the searches from this day on end at the months' cutoffs (the earlier ones in 2020-09)
 GROUP = ("universe", "weighting", "check", "hold")
-BATCH = 2048
+BATCH = 4096                    # 2026-12-11: 15,000 settings a minute; 2,048 at once gave 9,000
 WEEKLY, COUNT = 40_000, 80
 KNOWN_LIMIT = 0.9               # near a rule of the pool that passes: the same strategy again
 
@@ -55,8 +56,8 @@ def items_of(group: tuple, sets, names: list[str]) -> list[dict]:
 
 
 def first_stage(folder: Path, settings: dict[tuple, list[tuple[int, ...]]], arrays, walk, job=None) -> list[dict]:
-    """The settings that pass the platform's gate on their own calendar, with its figures (``first-<block>.jsonl``; a
-    block already written is read, not walked again)."""
+    """The settings that pass the platform's gate on their own calendar, with its figures and where their daily excess is
+    (``first-<block>.jsonl`` and ``.npy``; a block already written is read, not walked again)."""
     from quant_platform.research.scan_traded import owner_gate
 
     total, done, number, kept, began, walked = sum(map(len, settings.values())), 0, 0, [], time.time(), 0
@@ -67,9 +68,13 @@ def first_stage(folder: Path, settings: dict[tuple, list[tuple[int, ...]]], arra
                 rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
             else:
                 items = items_of(group, sets[start:start + BATCH], arrays.names)
-                judged = owner_gate(walk(items), arrays.bench, arrays.days)
-                rows = [{**items[index], **{key: round(float(judged[key][index]), 4) for key in ("ratio", "three", "one", "fall", "gap")}}
-                        for index in np.flatnonzero(judged["passes"])]
+                returns = walk(items)
+                judged = owner_gate(returns, arrays.bench, arrays.days)
+                passed = np.flatnonzero(judged["passes"])
+                np.save(path.with_suffix(".npy"), (returns[passed] - arrays.bench[: returns.shape[1]]).astype(np.float16))
+                rows = [{**items[index], "at": [path.with_suffix(".npy").name, place],
+                         **{key: round(float(judged[key][index]), 4) for key in ("ratio", "three", "one", "fall", "gap")}}
+                        for place, index in enumerate(passed)]
                 partial = path.with_suffix(".partial")
                 partial.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
                 partial.replace(path)
@@ -102,21 +107,36 @@ def returns_of(rows: list[dict], walk, checks) -> np.ndarray:
     return output if output is not None else np.zeros((0, 0), dtype=np.float32)
 
 
-def second_stage(rows: list[dict], arrays, walk, checks, weekly: int = WEEKLY, job=None) -> list[dict]:
+def second_stage(folder: Path, rows: list[dict], arrays, walk, checks, weekly: int = WEEKLY, job=None) -> list[dict]:
     """Every row with its ``score``: the money from 2020-10 over 0050's, of the split account for the ``weekly`` richest
-    weekly settings (the others are left out) and whether that one passes the gate too (``split_passes``)."""
+    weekly settings (the others are left out), whether that one passes the gate too (``split_passes``) and where its
+    daily excess is."""
     from quant_platform.research.scan_traded import owner_gate
 
     daily = [{**row, "score": row["ratio"]} for row in rows if row["check"] != "weekly"]
     best = sorted((row for row in rows if row["check"] == "weekly"), key=lambda row: -row["ratio"])[:weekly]
-    for start in range(0, len(best), BATCH * 4):
-        part = best[start:start + BATCH * 4]
-        judged = owner_gate(returns_of(part, walk, checks), arrays.bench, arrays.days)
-        for index, row in enumerate(part):
-            row.update(score=round(float(judged["ratio"][index]), 4), split_passes=bool(judged["passes"][index]))
-        if job:
-            job.update(current=f"每週的再從五個決策日各走一次：{start + len(part):,}／{len(best):,}", force=True)
+    if job:
+        job.update(current=f"每週的 {len(best):,} 組再從五個決策日各走一次", force=True)
+    returns = returns_of(best, walk, checks)                       # all at once: a walk costs the same for one or thousands
+    for number, start in enumerate(range(0, len(best), BATCH)):
+        part = returns[start:start + BATCH]
+        judged, name = owner_gate(part, arrays.bench, arrays.days), f"second-{number:05d}.npy"
+        np.save(folder / name, (part - arrays.bench[: part.shape[1]]).astype(np.float16))
+        for index, row in enumerate(best[start:start + BATCH]):
+            row.update(score=round(float(judged["ratio"][index]), 4), split_passes=bool(judged["passes"][index]), at=[name, index])
     return daily + best
+
+
+def written(folder: Path, rows: list[dict]) -> np.ndarray:
+    """The rows' daily excess, read where the stages put it."""
+    found: dict[str, np.ndarray] = {}
+    output = []
+    for row in rows:
+        name, place = row["at"]
+        if name not in found:
+            found[name] = np.load(folder / name, mmap_mode="r")
+        output.append(np.asarray(found[name][place], dtype=np.float32))
+    return np.array(output)
 
 
 def _unit(excess: np.ndarray) -> np.ndarray:
@@ -126,7 +146,7 @@ def _unit(excess: np.ndarray) -> np.ndarray:
 
 
 def choose(rows: list[dict], excess_of, known: np.ndarray, count: int = COUNT, chunk: int = 512) -> tuple[list[dict], Counter]:
-    """Best ``score`` first, one setting a set of signals, none moving with one taken (``scan.EXCESS_CORRELATION_LIMIT``)
+    """Best ``score`` first as far as 0050's money, one setting a set of signals, none moving with one taken (``scan.EXCESS_CORRELATION_LIMIT``)
     or with a ``known`` one (KNOWN_LIMIT); ``excess_of(rows)``: their daily excess over 0050. Also how many were skipped
     and why."""
     from quant_platform.research.scan import EXCESS_CORRELATION_LIMIT
@@ -134,7 +154,7 @@ def choose(rows: list[dict], excess_of, known: np.ndarray, count: int = COUNT, c
     seen, best = set(), []
     for row in sorted(rows, key=lambda item: -item["score"]):
         key = tuple(sorted(row["factors"]))
-        if key not in seen:
+        if key not in seen and row["score"] > 1:
             seen.add(key)
             best.append(row)
     taken, kept, why = [], [], Counter()
@@ -183,7 +203,7 @@ def passing_settings(research: Path, names: list[str]) -> list[dict]:
     return found
 
 
-def pick(research: Path, arrays, market, costs, rows: list[dict], weekly: int = WEEKLY, count: int = COUNT,
+def pick(research: Path, folder: Path, arrays, market, costs, rows: list[dict], weekly: int = WEEKLY, count: int = COUNT,
          split_gate: bool = False, job=None) -> tuple[list[dict], Counter, int]:
     """Stages 2 and 3 on rows that passed the first (also the new large searches', ``scan_large.run``): the chosen rows,
     what was skipped and why, and how many of the pool's passing rules they were kept apart from. ``split_gate``: a
@@ -198,14 +218,14 @@ def pick(research: Path, arrays, market, costs, rows: list[dict], weekly: int = 
         return _with_room(lambda part: accounts(part, costs, check, share)[0], items, job)
 
     checks = scan_five.weekday_checks(arrays.days)
-    scored = second_stage(rows, arrays, walk, checks, weekly, job)
+    scored = second_stage(folder, rows, arrays, walk, checks, weekly, job)
     if split_gate:
         scored = [row for row in scored if row["check"] != "weekly" or row["split_passes"]]
     bench = arrays.bench[: len(arrays.days) - 1]
     known = passing_settings(research, arrays.names)
     if job:
         job.update(current=f"挑彼此不像的（選手池過門檻的 {len(known):,} 個先走一次）", force=True)
-    chosen, skipped = choose(scored, lambda part: returns_of(part, walk, checks) - bench,
+    chosen, skipped = choose(scored, lambda part: written(folder, part),
                              returns_of(known, walk, checks) - bench if known else np.zeros((0, len(bench))), count)
     return chosen, skipped, len(known)
 
@@ -243,7 +263,7 @@ def run(base: Path, research: Path, costs, folder: Path | None = None, weekly: i
 
     rows = first_stage(folder, settings, arrays, walk, job)
     del accounts, walk
-    chosen, skipped, known = pick(research, arrays, market, costs, rows, weekly, count, split_gate, job)
+    chosen, skipped, known = pick(research, folder, arrays, market, costs, rows, weekly, count, split_gate, job)
     (folder / "chosen.json").write_text(json.dumps({"read": read, "settings": sum(map(len, settings.values())), "passed": len(rows),
                                                     "skipped": skipped, "chosen": chosen}, ensure_ascii=False, indent=1), encoding="utf-8")
     rules = [scan.to_rule(row) for row in chosen]

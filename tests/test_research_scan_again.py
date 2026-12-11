@@ -65,14 +65,18 @@ def test_the_gate_then_the_five_days_and_a_stopped_run_goes_on(tmp_path):
     assert all(row["ratio"] > 1 and row["three"] >= 0.6 for row in rows)
     before = len(asked)
     assert scan_again.first_stage(tmp_path, settings, arrays, walk) == rows and len(asked) == before      # read, not walked
+    excess = scan_again.written(tmp_path, rows)
+    assert excess.shape == (3, len(arrays.days) - 1) and abs(float(excess[0].mean()) - 0.0006) < 1e-5 and rows[2]["at"] == ["first-00001.npy", 1]
     (tmp_path / "first-00001.jsonl").unlink()
     assert scan_again.first_stage(tmp_path, settings, arrays, walk) == rows and len(asked) == before + 1
-    scored = scan_again.second_stage(rows, arrays, walk, [np.zeros(1)] * 5)
+    scored = scan_again.second_stage(tmp_path, rows, arrays, walk, [np.zeros(1)] * 5)
     found = {(row["check"], row["factors"][0]): row for row in scored}
     assert found[("daily", "a")]["score"] == found[("daily", "a")]["ratio"] and "split_passes" not in found[("daily", "a")]
     assert found[("weekly", "a")]["split_passes"] and not found[("weekly", "c")]["split_passes"]
     assert found[("weekly", "c")]["score"] < 1 < found[("weekly", "c")]["ratio"] and (2, 0.2) in asked
-    assert len(scan_again.second_stage(rows, arrays, walk, [np.zeros(1)] * 5, weekly=1)) == 2
+    assert found[("weekly", "a")]["at"][0] == "second-00000.npy"
+    assert abs(float(scan_again.written(tmp_path, [found[("weekly", "c")]]).mean()) + 0.0002) < 1e-5               # the split one's
+    assert len(scan_again.second_stage(tmp_path, rows, arrays, walk, [np.zeros(1)] * 5, weekly=1)) == 2
 
 
 def test_the_choice_is_one_a_set_apart_from_each_other_and_from_the_pool():
@@ -80,7 +84,8 @@ def test_the_choice_is_one_a_set_apart_from_each_other_and_from_the_pool():
     base = {name: rng.normal(0, 1, 800) for name in "abcd"}
     base["b"] = base["a"] + 0.2 * base["b"]                                            # moves as "a"
     rows = [{"factors": ["a"], "score": 3.0, "hold": "free"}, {"factors": ["a"], "score": 2.0, "hold": "days"},
-            {"factors": ["b"], "score": 2.5}, {"factors": ["c"], "score": 1.5}, {"factors": ["d"], "score": 1.2}]
+            {"factors": ["b"], "score": 2.5}, {"factors": ["c"], "score": 1.5}, {"factors": ["d"], "score": 1.2},
+            {"factors": ["e"], "score": 0.99}]                                         # behind 0050: not looked at
 
     def excess_of(part):
         return np.array([base[row["factors"][0]] for row in part])
