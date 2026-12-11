@@ -29,11 +29,11 @@
 {{ dashboard_section(dashboard) }}
 {{ research_status(status) }}
 <section class="card" id="conclusions">
-  <div class="card__head"><h2>目前結論</h2><span class="muted small">研究方法第 7 節的摘要</span></div>
+  <div class="card__head"><h2>目前結論</h2><span class="muted small">每條一句；數字與原因在結果紀錄</span></div>
   {% if conclusions %}
   <ul class="reasons">{% for item in conclusions %}<li>{{ item|safe }}</li>{% endfor %}</ul>
   {% endif %}
-  <p class="muted small" style="margin:10px 0 0">完整的方法、數字與淘汰原因：<a href="/project/research_method">現行結論與淘汰方向</a>、<a href="/project/research_results">結果紀錄</a>；每個規則走到哪一關：<a href="/research/pool">選手池</a>；最近跑完哪些研究程式：<a href="/research?tab=jobs">執行中的程式</a>{% if running_count %}（現在 {{ running_count }} 個在跑）{% endif %}。</p>
+  <p class="muted small" style="margin:10px 0 0">怎麼判：<a href="/project/research_criteria">判定準則</a>；數字、原因與淘汰的方向：<a href="/project/research_results">結果紀錄</a>；每個規則走到哪一關：<a href="/research/pool">選手池</a>；最近跑完哪些研究程式：<a href="/research?tab=jobs">執行中的程式</a>{% if running_count %}（現在 {{ running_count }} 個在跑）{% endif %}。</p>
 </section>
 
 {% if optimizations %}

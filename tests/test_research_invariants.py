@@ -462,6 +462,7 @@ def test_the_documents_guard_is_a_daily_check(tmp_path):
     write("docs/development_handoff.md", "# 交接\n\n## 當前工作包\n\nD\n\n## 等使用者決定\n\n- 無\n\n## 下一步\n\n- B\n")
     write("docs/research/conclusions.md", "# 現行結論\n")
     write("docs/trading_rules.md", "<!-- 定義：T0 -->\n<!-- 定義：截止日 -->\n<!-- 定義：可以上線 -->\n")
+    write("REQUIREMENTS.md", "# 需求\n")
     for name in docs_guard.LAGGING:
         write(name, "# doc\n")
     git = docs_guard._git()

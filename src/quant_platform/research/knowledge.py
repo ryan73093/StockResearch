@@ -6,7 +6,7 @@ already keeps, searched and asked through the model.
 |---|---|---|
 | 研究紀錄 | docs/research/conclusions.md, criteria.md, results.md | a heading or bold-headed part (a long one split at its top-level bullets) |
 | 最佳化紀錄 | results.md's optimization log table | row: date, family, what, result, verdict |
-| 淘汰方向 | conclusions.md's §8 table | row: direction, reason |
+| 淘汰方向 | results.md's 已淘汰的方向 table (conclusions.md's until 2026-12-11) | row: direction, reason |
 | 試驗 | instance/research/trials.jsonl | rule and period (the newest run): tier, money, drawdown, 0050, why it failed |
 | 大規模搜尋 | instance/research/scans/*/summary.json | round: candidates, passed the screen, finalists, tiers |
 | 組合搜尋 | instance/research/blend_scan/finalists-*.json | round (a rerun of the same pool once) |
@@ -226,11 +226,11 @@ def research_entries(root: Path) -> list[dict[str, object]]:
                              f"日期 {date}｜家族 {family}\n做了什麼：{what}\n結果：{result}\n判定：{verdict}",
                              date, _verdict_of(verdict), f"{DOCS['research_results'].as_posix()}（最佳化紀錄第 {number + 1} 列）",
                              "/research?tab=overview", family))
-    for cells in _table_rows(_text(root, "research_conclusions"), RETIRED):
+    for cells in _table_rows(_text(root, "research_results"), RETIRED):
         if len(cells) < 2:
             continue
         output.append(_entry("淘汰方向", f"retired:{cells[0]}", cells[0], f"已淘汰的方向：{cells[0]}\n原因：{cells[1]}", "",
-                             "淘汰", f"{DOCS['research_conclusions'].as_posix()}（第 8 節）", LINKS["research_conclusions"]))
+                             "淘汰", f"{DOCS['research_results'].as_posix()}（已淘汰的方向與原因）", LINKS["research_results"]))
     return output
 
 

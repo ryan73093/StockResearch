@@ -42,6 +42,7 @@ def _good(root: Path) -> None:
     _write(root, "docs/trading_rules.md", "<!-- 定義：T0 -->\n- T0：前向滿 60 個交易日。\n<!-- 定義：截止日 -->\n"
                                           "截止日＝兩個月前的月底。\n<!-- 定義：可以上線 -->\n可以上線＝核准之後。\n")
     _write(root, "REQUIREMENTS.md", "# 需求\n\n分級見 `docs/trading_rules.md`。\n")
+    _write(root, "docs/system_architecture.md", "# 架構\n")
 
 
 def test_a_good_copy_passes(tmp_path):
@@ -108,8 +109,25 @@ def test_a_packed_line_fails(tmp_path):
     _write(tmp_path, "docs/development_handoff.md", HANDOFF_OK + "- " + "字" * 300 + "\n")
     found = docs_guard.long_lines(tmp_path)
     assert any("docs/rules/research.md 有 1 行超過 220 字" in item and "第 3 行" in item for item in found)
-    assert any("docs/development_handoff.md 有 1 行超過 260 字" in item for item in found)
+    assert any("docs/development_handoff.md 有 1 行超過 200 字" in item for item in found)
     assert any("超過" in item for item in docs_guard.problems(tmp_path, with_git=False))
+
+
+def test_the_long_documents_have_limits_too(tmp_path):
+    """2026-12-11 (使用者：會不會寫了一大堆不是重點的東西): the requirements, the trading rules and the architecture had
+    none, and grew to 24,402, 13,748 and 33,156 characters; their tables held rows of 1,100."""
+    _good(tmp_path)
+    for name, limit in ((docs_guard.REQUIREMENTS, 9000), (docs_guard.TRADING, 12000), (docs_guard.ARCHITECTURE, 12000)):
+        text = (tmp_path / name).read_text(encoding="utf-8")
+        _write(tmp_path, name, text + "- 字\n" * (limit // 4 + 1))
+        assert any(f"{name} " in item and f"上限 {limit:,}" in item for item in docs_guard.sizes(tmp_path))
+        _write(tmp_path, name, text + "- " + "字" * 300 + "\n")
+        assert any(f"{name} 有 1 行超過" in item for item in docs_guard.long_lines(tmp_path))
+        _write(tmp_path, name, text + "| " + "表" * 500 + " |\n```\n" + "圖" * 900 + "\n```\n")
+        assert [item for item in docs_guard.long_lines(tmp_path) if name in item] == [
+            f"{name} 有 1 列表格超過 400 字（一條只寫一句現在要做的事；最長第 {len(text.splitlines()) + 1} 行 504 字）"]
+        _write(tmp_path, name, text)
+    assert docs_guard.problems(tmp_path, with_git=False) == []
 
 
 def test_a_retired_decision_need_not_be_cited_and_may_not_be(tmp_path):

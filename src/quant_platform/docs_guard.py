@@ -7,7 +7,9 @@ T0 defined in five places, the roadmap 63 commits and the architecture 286 behin
 What it holds the documents to:
 
 - sizes: ``AGENTS.md`` (loaded into every conversation) at most 3,000 characters, each ``docs/rules/*.md`` 4,000,
-  the handoff and the research conclusions their own limits;
+  the handoff, the research conclusions, the requirements, the trading rules and the architecture their own limits
+  (the last three since 2026-12-11, 使用者：會不會寫了一大堆不是重點的東西 — without one they had grown to 24,402,
+  13,748 and 33,156 characters of quotes, dates and per-file history);
 - one rule one line: no line of those documents longer than its ``LINE_LIMITS`` (2026-12-07, D-065: the totals were
   met by packing — a 1,654-character handoff item, an 827-character rule — so a reader could not tell the rule from
   its history; the reason, the incident and the numbers belong in the decisions and the records);
@@ -40,18 +42,22 @@ RULES = "docs/rules"
 DECISIONS = "docs/decisions.md"
 HANDOFF = "docs/development_handoff.md"
 CONCLUSIONS = "docs/research/conclusions.md"
+REQUIREMENTS = "REQUIREMENTS.md"
+TRADING = "docs/trading_rules.md"
+ARCHITECTURE = "docs/system_architecture.md"
 # 2026-11-12: the conclusions were moved on 11/11 as they were (17,901 characters, a log written by date, limit 18,000);
 # rewritten to a sentence or two each (4,415), what was taken out is in the results record word for word
-LIMITS = {AGENTS: 3000, HANDOFF: 2000, CONCLUSIONS: 8000}
+LIMITS = {AGENTS: 3000, HANDOFF: 2000, CONCLUSIONS: 4000, REQUIREMENTS: 9000, TRADING: 12000, ARCHITECTURE: 12000}
 RULES_LIMIT = 4000
-# The longest line (a rule, a conclusion, a handoff item); table rows and fenced code are not counted
-LINE_LIMITS = {AGENTS: 160, HANDOFF: 260, CONCLUSIONS: 260}
+# The longest line (a rule, a conclusion, a handoff item); a table row has its own limit, fenced code has none
+LINE_LIMITS = {AGENTS: 160, HANDOFF: 200, CONCLUSIONS: 160, REQUIREMENTS: 220, TRADING: 240, ARCHITECTURE: 220}
+ROW_LIMIT = 400                    # a table row of those documents (the architecture's had held 1,100)
 RULES_LINE_LIMIT = 220
 RETIRED = re.compile(r"^- 狀態：已退役", re.MULTILINE)
 HANDOFF_FIELDS = ("當前工作包", "等使用者決定", "下一步")
 HANDOFF_WORDS = ("現況", "重點", "背景執行中", "接手前必讀")       # what the dated blocks were called
 LAG_LIMIT = 30                     # code commits (src/, scripts/) a living document may be behind HEAD
-LAGGING = ("docs/development_roadmap.md", "docs/system_architecture.md")
+LAGGING = ("docs/development_roadmap.md", ARCHITECTURE)
 DEFINITIONS = {
     "T0": (r"T0(?: 候選)?(?:（高風險）)?\s*[＝=]", r"^\s*(?:[-*]|\d+\.)\s*\**T0(?: 候選)?(?:（高風險）)?\**\s*[：:]",
            r"T0 判定[（(：:]"),
@@ -70,7 +76,6 @@ CODE = re.compile(r"`([^`\n]+)`")
 PATHLIKE = re.compile(r"^[\w.\-/\\]+\.(?:py|md|ps1|toml|txt|html|css|js|ya?ml|cfg|ini|bat|cmd)$")
 SCRIPT = re.compile(r"(?<![\w./\\-])scripts[\\/][\w.\-\\/]+?\.(?:ps1|py|js)\b")
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f]")
-TRADING = "docs/trading_rules.md"
 ENGINE = "src/quant_platform/research/daily.py"
 ARCHIVE = "docs/archive"
 NUMBERED = re.compile(r"^#{2,3} (\d+)\.", re.MULTILINE)
@@ -131,12 +136,19 @@ def long_lines(root: Path) -> list[str]:
     for path, limit in limits.items():
         if not path.is_file():
             continue
-        found = [(number, len(line)) for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1)
-                 if len(line) > limit and not line.lstrip().startswith("|")]
-        if found:
-            number, count = max(found, key=lambda item: item[1])
-            wrong.append(f"{path.relative_to(root).as_posix()} 有 {len(found)} 行超過 {limit} 字（一條只寫一句現在要做的事；"
-                         f"最長第 {number} 行 {count} 字）")
+        lines, rows, fenced = [], [], False
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            if line.startswith("```"):
+                fenced = not fenced
+            elif line.lstrip().startswith("|"):
+                rows += [(number, len(line))] if len(line) > ROW_LIMIT else []
+            elif not fenced and len(line) > limit:
+                lines.append((number, len(line)))
+        for found, most, what in ((lines, limit, "行"), (rows, ROW_LIMIT, "列表格")):
+            if found:
+                number, count = max(found, key=lambda item: item[1])
+                wrong.append(f"{path.relative_to(root).as_posix()} 有 {len(found)} {what}超過 {most} 字（一條只寫一句現在要做的事；"
+                             f"最長第 {number} 行 {count} 字）")
     return wrong
 
 

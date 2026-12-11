@@ -2,8 +2,8 @@
 
 | 內容 | 現在在 |
 |---|---|
-| 現在成立的結論（原第 7 節「目前結論」）、已淘汰的方向（原第 8 節）、研究路線圖表（原第 9 節最後） | `docs/research/conclusions.md` |
+| 現在成立的結論（原第 7 節「目前結論」） | `docs/research/conclusions.md` |
 | 研究要回答的問題、架構、資料、比較方式、規則怎麼試、關卡（原第 1～6 節）、新設計的設定（原第 9 節「新設計」開頭）、紀錄在哪裡（原第 10 節） | `docs/research/criteria.md` |
-| 最佳化紀錄與每個研究的判定與結果（原第 7 節其餘各段）、AI 方法評估、RL＋LLM 提案與新設計各批結果（原第 9 節） | `docs/research/results.md`（只增） |
+| 已淘汰的方向（原第 8 節）、最佳化紀錄與每個研究的判定與結果（原第 7 節其餘各段）、AI 方法評估、RL＋LLM 提案與新設計各批結果（原第 9 節） | `docs/research/results.md`（只增） |
 
 程式註解與舊紀錄寫的「research_method §7「…」」「§9「…」」，用「…」裡的標題在 `docs/research/results.md` 找；標題都沒改。
