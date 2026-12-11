@@ -39,6 +39,9 @@
   {# 2026-11-15 (介面檢查 S-3：可信度埋在第 3 個分頁): how much to trust the backtest, said on the first tab #}
   <p class="small check-impact" style="margin:10px 0 0;border-left-color:var(--warn)"><b>回測數字要打幾折</b>：這個成績是從 {{ '{:,}'.format(sig.rules) }} 個規則裡挑出來的，試得越多、最好的看起來越好。多重檢定的分數{% if sig.score is not none %}是 {{ '{:.1%}'.format(sig.score) }}{% else %}還沒算{% endif %}（{{ '{:.0%}'.format(sig.gate) }} 以上才算不是運氣；全部規則有 {{ sig.passing }} 個過）。所以回測只用來篩選，<b>能不能用看前向</b>（上面的「前向觀察・每一筆交易」）。細節在「多重檢定」分頁。</p>
   {% endif %}
+  {% if rule.split %}
+  <p class="small check-impact" style="margin:10px 0 0;border-left-color:var(--{{ 'ok' if rule.split.passes else 'warn' }})"><b>好看是不是剛好選到星期一決策</b>：同一套規則把錢分成五份、星期一到五各決策一份，<a href="/research/rules/{{ rule.split.spec_hash }}">{{ rule_no(rule.split.spec_hash) }}</a> <strong>{{ '也過門檻' if rule.split.passes else '沒過門檻' }}</strong>{% if rule.split.reasons and not rule.split.passes %}（{{ rule.split.reasons|join('；') }}）{% endif %}。{{ '' if rule.split.passes else '成績有一部分是運氣，看的時候要打折。' }}</p>
+  {% endif %}
   {% if rule.forward %}
   <p class="small" style="margin:10px 0 0">前向觀察：{{ rule.forward.since }} 起、已記錄 {{ rule.forward.sessions }} 個交易日{% if rule.forward.sessions and rule.forward.kept %}{% set got = rule.forward.kept %}，實際結果 <strong class="{{ 'up' if got.gain > 0 else ('down' if got.gain < 0 else '') }}">{{ '{:+,.0f}'.format(got.gain) }} 元</strong>（賺的只算賣掉的、賠的都算）；同樣的錢買 0050 今天全部賣掉 {{ '{:+,.0f}'.format(got.bench_gain) }} 元，這個策略<strong class="{{ 'up' if got.ahead > 0 else ('down' if got.ahead < 0 else '') }}">{{ '多' if got.ahead >= 0 else '少' }} {{ '{:,.0f}'.format(got.ahead|abs) }} 元</strong>{% endif %}（<a href="/research/forward/{{ rule.spec_hash }}">看持股與每一筆交易</a>）。</p>
   {% endif %}

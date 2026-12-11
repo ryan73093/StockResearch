@@ -82,3 +82,20 @@ def test_the_flow_is_there():
         assert '"fivedays"' in (root / name).read_text(encoding="utf-8-sig")
     flow = (root / "research-pipeline.ps1").read_text(encoding="utf-8-sig")
     assert '"daily", "--name", "fivedays", "--broker", "cathay", "--no-half"' in flow
+
+
+def test_a_rules_page_says_whether_its_split_version_passes():
+    """2026-12-11: the gate stays on the rule's own account; the page says what the split one gives."""
+    from quant_platform.research.pool import split_version
+
+    good = {"since_2020_excess": 1.0, "max_drawdown": -0.3, "benchmark_max_drawdown": -0.3}
+    bad = {**good, "windows": {"3y": {"since_2020": {"count": 36, "win_ratio": 0.4, "median_excess": -0.1}}}}
+
+    def record(trial, name, metrics, period="recent"):
+        return SimpleNamespace(kind="candidate", period=period, trial_id=trial, spec_name=name, spec_hash=f"h{trial}", metrics=metrics)
+    records = [record(7, "甲｜持有：固定持有 20 天", good), record(8, "甲・分五份、每天決策一份（#7）｜持有：固定持有 20 天", good),
+               record(9, "甲・分五份、每天決策一份（#7）｜持有：固定持有 20 天", bad), record(10, "乙・分五份、每天決策一份（#77）", good),
+               record(11, "丙・分五份、每天決策一份", good)]
+    found = split_version(records, {7})
+    assert found["trial_id"] == 9 and not found["passes"] and "3 年視窗勝率 40%" in found["reasons"][0]
+    assert split_version(records[:2], {7, 5})["passes"] and split_version(records, {10}) is None

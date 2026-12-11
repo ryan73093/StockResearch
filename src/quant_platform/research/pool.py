@@ -896,14 +896,33 @@ def significance_of(research_dir: str | Path, trial_ids: list[int]) -> dict[str,
             "effective_trials": found[3]}
 
 
+def split_version(records, trials: set[int]) -> dict[str, object] | None:
+    """2026-12-11 (docs/research/results.md「每週規則的門檻要不要看分五份的版本」: the gate stays, the page says it): the
+    newest result of the rule of one of ``trials`` as five parts deciding on different weekdays (``blend.five_days``), and
+    what it fails; None when it was not run."""
+    import re
+
+    from quant_platform.research.blend import FIVE_DAYS_WORD
+    from quant_platform.research.daily import PASSING_TIERS, gate, tier
+
+    named = re.compile(re.escape(FIVE_DAYS_WORD) + r"（#(\d+)）")
+    found = [record for record in records if record.kind == "candidate" and record.period == "recent"
+             and (match := named.search(record.spec_name)) and int(match.group(1)) in trials]
+    if not found:
+        return None
+    record = max(found, key=lambda item: item.trial_id)
+    return {"spec_hash": record.spec_hash, "trial_id": record.trial_id, "passes": tier(record.metrics)[0] in PASSING_TIERS,
+            "reasons": gate(record.metrics)}
+
+
 def rule_detail(research_dir: str | Path, spec_hash: str) -> dict[str, object] | None:
     """Every backtest run of one rule (all periods and cash flows), with its report: what the website's
     rule page shows (使用者 2026-10-04：模擬回測的記錄要看得到)."""
     from quant_platform.research.stock_forward import StockForwardTracker, final_validation
 
     base = Path(research_dir)
-    records = [record for record in TrialRegistry(base / "trials.jsonl").records()
-               if record.spec_hash == spec_hash and record.kind == "candidate"]
+    registered = TrialRegistry(base / "trials.jsonl").records()
+    records = [record for record in registered if record.spec_hash == spec_hash and record.kind == "candidate"]
     if not records:
         return None
     spec: dict = {}
@@ -974,6 +993,7 @@ def rule_detail(research_dir: str | Path, spec_hash: str) -> dict[str, object] |
             "family": "個股規則" if records[-1].data_fingerprint.startswith(("stocks:", "daily:")) else "ETF 規則",
             "source": _sources(base).get(spec_hash, "其他"), "runs": runs, "forward": forward,
             "significance": significance_of(base, [record.trial_id for record in records]),
+            "split": split_version(registered, {record.trial_id for record in records}),
             "final": final_validation(base).get(spec_hash)}
 
 
