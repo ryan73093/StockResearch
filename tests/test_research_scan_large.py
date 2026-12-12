@@ -73,7 +73,7 @@ def test_a_round_on_one_universe_and_the_signals_passing_most_often(tmp_path):
     assert scan_large.frequent(tmp_path, 2) == ["a", "b"]
 
 
-def test_a_block_waits_for_the_gpu_memory_and_other_errors_still_stop(monkeypatch):
+def test_a_block_waits_for_the_gpu_memory_and_other_errors_still_stop(monkeypatch, capsys):
     import pytest
 
     monkeypatch.setattr(scan_large, "OOM_WAIT", 0)
@@ -85,6 +85,7 @@ def test_a_block_waits_for_the_gpu_memory_and_other_errors_still_stop(monkeypatc
             raise RuntimeError("CUDA error: out of memory")
         return "returns", "entries"
     assert scan_large._with_room(busy, ["c"]) == ("returns", "entries") and len(calls) == 3
+    assert capsys.readouterr().err.count("顯示卡記憶體不足") == 2      # 12/12: each wait leaves a line
 
     def broken(chunk):
         raise ValueError("shape mismatch")

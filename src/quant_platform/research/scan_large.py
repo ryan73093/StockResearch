@@ -15,6 +15,7 @@ scans' finalists, each run in the full engine and registered.
 from __future__ import annotations
 
 import json
+import sys
 import time
 from datetime import datetime
 from itertools import combinations
@@ -100,6 +101,8 @@ def _with_room(accounts, chunk, job=None):
                 torch.cuda.empty_cache()
             except Exception:  # noqa: BLE001
                 pass
+            print(f"{datetime.now():%Y-%m-%d %H:%M:%S} 顯示卡記憶體不足，{OOM_WAIT} 秒後重試這一批（第 {attempt + 1} 次）",
+                  file=sys.stderr, flush=True)      # 2026-12-12: the waits are read afterwards from the step's err log
             if job:
                 job.update(current=f"顯示卡記憶體不足（另一個程序在用），{OOM_WAIT} 秒後重試這一批（第 {attempt + 1} 次）",
                            force=True)
