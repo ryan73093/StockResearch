@@ -126,3 +126,38 @@ def test_the_flow_is_there():
     for name in ("research-pipeline.ps1", "start-research.ps1"):
         assert '"scanagain"' in (root / name).read_text(encoding="utf-8-sig")
     assert '"scan-again", "--broker", "cathay"' in (root / "research-pipeline.ps1").read_text(encoding="utf-8-sig")
+    for name in ("research-pipeline.ps1", "start-research.ps1"):             # 2026-12-12
+        assert '"scanrejected"' in (root / name).read_text(encoding="utf-8-sig")
+    assert '"scan-again", "--rejected", "--broker", "cathay"' in (root / "research-pipeline.ps1").read_text(encoding="utf-8-sig")
+
+
+def _space(root, name, names, sizes, required=(), holds=("free",), universes=("all",)):
+    (root / name).mkdir(parents=True)
+    (root / name / "progress.json").write_text(json.dumps({"names": names, "sizes": sizes, "required": list(required), "holds": list(holds),
+                                                           "universes": list(universes), "weightings": ["equal"], "total": 0}), encoding="utf-8")
+
+
+def test_the_thrown_away_settings_are_each_walked_once(tmp_path):
+    from collections import Counter
+
+    _space(tmp_path, "scan-large-1.0.0-20261020-105730", ["a", "b"], [2])                     # before 11/19: not read
+    _space(tmp_path, "scan-large-1.0.0-20261119-202557", ["a", "b", "c", "x"], [2], required=["a"])
+    _space(tmp_path, "scan-large-1.0.0-20261120-044659", ["a", "b", "c"], [2, 3])
+    daily, weekly = ("all", "equal", "daily", "free"), ("all", "equal", "weekly", "free")
+    kept, counts = {weekly: {(0, 1)}}, Counter()
+    found = list(scan_again.rejected_blocks(tmp_path, ["a", "b", "c", "d"], kept, counts))
+    # the first: a with b or c ("x" is gone), less a+b weekly that was kept; the second: b+c and a+b+c, the pairs with a were the first's
+    assert found == [(daily, [(0, 1), (0, 2)]), (weekly, [(0, 2)]), (daily, [(1, 2)]), (weekly, [(1, 2)]), (daily, [(0, 1, 2)]),
+                     (weekly, [(0, 1, 2)])]
+    assert counts == {"scan-large-1.0.0-20261119-202557": 3, "scan-large-1.0.0-20261120-044659": 4}
+
+
+def test_a_block_waits_out_the_after_close_orders_on_weekdays():
+    from datetime import datetime
+
+    asked, slept = iter([datetime(2026, 12, 14, 13, 30), datetime(2026, 12, 14, 14, 39), datetime(2026, 12, 14, 14, 40)]), []
+    scan_again._wait_quiet(now=lambda: next(asked), sleep=slept.append)
+    assert slept == [60, 60]
+    scan_again._wait_quiet(now=lambda: datetime(2026, 12, 12, 13, 30), sleep=slept.append)          # a Saturday
+    scan_again._wait_quiet(now=lambda: datetime(2026, 12, 14, 13, 19), sleep=slept.append)
+    assert slept == [60, 60]

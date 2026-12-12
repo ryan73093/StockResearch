@@ -450,6 +450,7 @@ def main() -> int:
     parser.add_argument("--signals-from", help="scan-large：--signals-top 依據的前一輪搜尋資料夾")
     parser.add_argument("--rerank-low-beta", help="scan-large：不重篩，把這些已完成的搜尋資料夾（逗號分隔）過快篩的候選改用低連動重挑後進引擎（2026-11-19）")
     parser.add_argument("--beta-max", type=float, default=0.8, help="scan-large --rerank-low-beta：開發期對 0050 的連動上限")
+    parser.add_argument("--rejected", action="store_true", help="scan-again：走大搜尋舊快篩丟掉的設定（2026-12-12）")
     parser.add_argument("--distinct-sets", action="store_true", help="scan-large：每組訊號只留最穩的一個設定再排（2026-11-19；2026-11-20 起一般搜尋的第二階段也可用）")
     parser.add_argument("--stage2-pool", type=int, default=600, help="scan-large：第二階段看過快篩的前幾個去挑最後名單（預設 600；2026-11-20）")
     parser.add_argument("--volume-mode", default="lag", choices=("lag", "table", "scale", "noise", "today"),
@@ -1910,10 +1911,12 @@ def main() -> int:
         from quant_platform.research import scan_again
         from quant_platform.research.jobs import JobLog
 
-        unfinished = [path for path in sorted((RESEARCH / "scans").glob(f"{scan_again.VERSION}-*")) if not (path / "summary.json").is_file()]
-        with JobLog(RESEARCH).start("大搜尋留下的設定照引擎成交重排", "python -m quant_platform.research " + " ".join(sys.argv[1:])) as job:
+        prefix = scan_again.REJECTED if args.rejected else scan_again.VERSION
+        unfinished = [path for path in sorted((RESEARCH / "scans").glob(f"{prefix}-*")) if not (path / "summary.json").is_file()]
+        title = "大搜尋舊快篩丟掉的設定照引擎成交重走" if args.rejected else "大搜尋留下的設定照引擎成交重排"
+        with JobLog(RESEARCH).start(title, "python -m quant_platform.research " + " ".join(sys.argv[1:])) as job:
             summary = scan_again.run(Path(args.base), RESEARCH, broker_costs(args.broker), unfinished[-1] if unfinished else None,
-                                     job=job)                  # a stopped run goes on with its folder
+                                     job=job, rejected=args.rejected)       # a stopped run goes on with its folder
             job.payload["summary"] = (f"走了 {summary['settings']:,} 組、過門檻 {summary['passed']:,}、進引擎 {summary['finalists']} 個、"
                                       f"引擎過門檻 {summary['passing']} 個")
         print(json.dumps({key: value for key, value in summary.items() if key != "results"}, ensure_ascii=False), flush=True)

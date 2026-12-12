@@ -26,6 +26,8 @@ BATCH = 4096                    # 2026-12-11: 15,000 settings a minute; 2,048 at
 WEEKLY, COUNT = 40_000, 80
 KNOWN_LIMIT = 0.9               # near a rule of the pool that passes: the same strategy again
 WALKED = ("equal", "inverse_vol", "inverse_beta")    # the weightings the accounts walk (12/12: not "rank")
+REJECTED = "scan-rejected-1.0.0"    # 2026-12-12: what the old screen threw away (results「舊快篩丟掉的 1,780 萬組…」)
+QUIET = (13 * 60 + 20, 14 * 60 + 40)   # weekdays, minutes of the day: the after-close orders
 
 
 def stored(scans: Path, names: list[str], since: str = FROM) -> tuple[dict[tuple, list[tuple[int, ...]]], dict[str, int]]:
@@ -56,37 +58,103 @@ def items_of(group: tuple, sets, names: list[str]) -> list[dict]:
             for one in sets]
 
 
-def first_stage(folder: Path, settings: dict[tuple, list[tuple[int, ...]]], arrays, walk, job=None) -> list[dict]:
-    """The settings that pass the platform's gate on their own calendar, with its figures and where their daily excess is
-    (``first-<block>.jsonl`` and ``.npy``; a block already written is read, not walked again)."""
-    from quant_platform.research.scan_traded import owner_gate
-
-    total, done, number, kept, began, walked = sum(map(len, settings.values())), 0, 0, [], time.time(), 0
+def _blocks(settings: dict[tuple, list[tuple[int, ...]]]):
     for group, sets in settings.items():
         for start in range(0, len(sets), BATCH):
-            path = folder / f"first-{number:05d}.jsonl"
-            if path.is_file():
-                rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-            else:
-                items = items_of(group, sets[start:start + BATCH], arrays.names)
-                returns = walk(items)
-                judged = owner_gate(returns, arrays.bench, arrays.days)
-                passed = np.flatnonzero(judged["passes"])
-                np.save(path.with_suffix(".npy"), (returns[passed] - arrays.bench[: returns.shape[1]]).astype(np.float16))
-                rows = [{**items[index], "at": [path.with_suffix(".npy").name, place],
-                         **{key: round(float(judged[key][index]), 4) for key in ("ratio", "three", "one", "fall", "gap")}}
-                        for place, index in enumerate(passed)]
-                partial = path.with_suffix(".partial")
-                partial.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
-                partial.replace(path)
-                walked += len(items)
-            kept += rows
-            number, done = number + 1, done + len(sets[start:start + BATCH])
-            if job:
-                rate = walked / max(time.time() - began, 1e-9) * 60
-                job.update(done=done, total=total, current=f"照引擎成交各走一次：{done:,}／{total:,}（過門檻 {len(kept):,}，每分鐘 {rate:,.0f} 組，"
-                                                           f"還要 {(total - done) / max(rate, 1) / 60:.1f} 小時）")
+            yield group, sets[start:start + BATCH]
+
+
+def _wait_quiet(job=None, now=datetime.now, sleep=time.sleep) -> None:
+    """Weekdays 13:20-14:40 the after-close orders run (D-031): a block about to be walked waits (2026-12-12: a walk of
+    the thrown-away settings takes about 20 hours)."""
+    while True:
+        moment = now()
+        minute = moment.hour * 60 + moment.minute
+        if moment.weekday() >= 5 or not QUIET[0] <= minute < QUIET[1]:
+            return
+        if job:
+            job.update(current="13:20～14:40 盤後單時段，研究程式避開", force=True)
+        sleep(60)
+
+
+def first_stage(folder: Path, settings, arrays, walk, job=None, total: int | None = None) -> list[dict]:
+    """The settings that pass the platform's gate on their own calendar, with its figures and where their daily excess is
+    (``first-<block>.jsonl`` and ``.npy``; a block already written is read, not walked again). ``settings``: by group,
+    or (2026-12-12) (group, sets) blocks in a fixed order, with about how many there are in ``total``."""
+    from quant_platform.research.scan_traded import owner_gate
+
+    if isinstance(settings, dict):
+        settings, total = _blocks(settings), sum(map(len, settings.values()))
+    total = total or 0
+    done, number, kept, began, walked = 0, 0, [], time.time(), 0
+    for group, sets in settings:
+        path = folder / f"first-{number:05d}.jsonl"
+        if path.is_file():
+            rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        else:
+            _wait_quiet(job)
+            items = items_of(group, sets, arrays.names)
+            returns = walk(items)
+            judged = owner_gate(returns, arrays.bench, arrays.days)
+            passed = np.flatnonzero(judged["passes"])
+            np.save(path.with_suffix(".npy"), (returns[passed] - arrays.bench[: returns.shape[1]]).astype(np.float16))
+            rows = [{**items[index], "at": [path.with_suffix(".npy").name, place],
+                     **{key: round(float(judged[key][index]), 4) for key in ("ratio", "three", "one", "fall", "gap")}}
+                    for place, index in enumerate(passed)]
+            partial = path.with_suffix(".partial")
+            partial.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+            partial.replace(path)
+            walked += len(items)
+        kept += rows
+        number, done = number + 1, done + len(sets)
+        if job:
+            rate = walked / max(time.time() - began, 1e-9) * 60
+            job.update(done=done, total=max(total, done), current=f"照引擎成交各走一次：{done:,}／{total:,}（過門檻 {len(kept):,}，每分鐘 {rate:,.0f} 組，"
+                                                                 f"還要 {max(total - done, 0) / max(rate, 1) / 60:.1f} 小時）")
     return kept
+
+
+def _holds(space: dict, group: tuple[str, ...], key: tuple) -> bool:
+    return (len(group) in space["sizes"] and key in space["keys"] and space["names"].issuperset(group)
+            and (not space["required"] or not space["required"].isdisjoint(group)))
+
+
+def rejected_blocks(scans: Path, names: list[str], kept: dict[tuple, set], counts: Counter, since: str = FROM):
+    """(group, sets) blocks, in a fixed order, of every setting the searches since ``since`` walked and did not keep
+    (each search's ``progress.json``: its signals, sizes, required signals, holdings, universes and weightings); one an
+    earlier search's space holds is left to that one. ``counts``: how many each search adds (2026-12-12)."""
+    from itertools import combinations
+
+    from quant_platform.research import scan_large
+
+    place = {name: index for index, name in enumerate(names)}
+    earlier: list[dict] = []
+    for folder in sorted(scans.glob(f"{scan_large.VERSION}-*")):
+        if folder.name.split("-")[-2] < since or not (folder / "progress.json").is_file():
+            continue
+        progress = json.loads((folder / "progress.json").read_text(encoding="utf-8"))
+        order = scan_large.keys(tuple(progress["holds"]), tuple(progress["universes"]),
+                                tuple(progress.get("weightings") or scan_large.WEIGHTINGS))
+        space = {"names": set(progress["names"]), "sizes": set(progress["sizes"]), "keys": set(order),
+                 "required": set(progress.get("required") or ())}
+        for size in progress["sizes"]:
+            for key in order:
+                held, batch = kept.get(key, set()), []
+                for group in combinations(progress["names"], size):
+                    if space["required"] and space["required"].isdisjoint(group) or not all(name in place for name in group):
+                        continue
+                    one = tuple(sorted(place[name] for name in group))
+                    if one in held or any(_holds(other, group, key) for other in earlier):
+                        continue
+                    batch.append(one)
+                    if len(batch) == BATCH:
+                        counts[folder.name] += len(batch)
+                        yield key, batch
+                        batch = []
+                if batch:
+                    counts[folder.name] += len(batch)
+                    yield key, batch
+        earlier.append(space)
 
 
 def returns_of(rows: list[dict], walk, checks) -> np.ndarray:
@@ -233,8 +301,9 @@ def pick(research: Path, folder: Path, arrays, market, costs, rows: list[dict], 
 
 
 def run(base: Path, research: Path, costs, folder: Path | None = None, weekly: int = WEEKLY, count: int = COUNT,
-        split_gate: bool = False, job=None) -> dict[str, object]:
-    """All three stages on what the searches since FROM kept; ``folder``: a stopped run to go on with."""
+        split_gate: bool = False, job=None, rejected: bool = False) -> dict[str, object]:
+    """All three stages on what the searches since FROM kept (``rejected``: on what they walked and did not keep,
+    2026-12-12); ``folder``: a stopped run to go on with."""
     from quant_platform.research import daily, scan, scan_traded
     from quant_platform.research.pool import record_sources
     from quant_platform.research.registry import TrialRegistry
@@ -253,23 +322,30 @@ def run(base: Path, research: Path, costs, folder: Path | None = None, weekly: i
         market = scan_traded.write_market(data, fp, arrays.days, newest)
         del data, fp
     if folder is None:
-        folder = scans / f"{VERSION}-{stamp}"
+        folder = scans / f"{REJECTED if rejected else VERSION}-{stamp}"
         folder.mkdir(parents=True)
     if job:
         job.update(current="讀大搜尋留下的設定", force=True)
     settings, read = stored(scans, arrays.names)
+    total = sum(map(len, settings.values()))
+    if rejected:
+        stated = sum(json.loads(path.read_text(encoding="utf-8"))["total"] for path in sorted(scans.glob("scan-large-1.0.0-*/progress.json"))
+                     if path.parent.name.split("-")[-2] >= FROM)
+        read = Counter()
+        settings, total = rejected_blocks(scans, arrays.names, {group: set(sets) for group, sets in settings.items()}, read), stated - total
     accounts = scan_traded.Accounts(Device(arrays), market)
 
     def walk(items: list[dict]) -> np.ndarray:
         return _with_room(lambda part: accounts(part, costs)[0], items, job)
 
-    rows = first_stage(folder, settings, arrays, walk, job)
+    rows = first_stage(folder, settings, arrays, walk, job, total)
+    walked = sum(read.values()) if rejected else total
     del accounts, walk
     chosen, skipped, known = pick(research, folder, arrays, market, costs, rows, weekly, count, split_gate, job)
-    (folder / "chosen.json").write_text(json.dumps({"read": read, "settings": sum(map(len, settings.values())), "passed": len(rows),
+    (folder / "chosen.json").write_text(json.dumps({"read": read, "settings": walked, "passed": len(rows),
                                                     "skipped": skipped, "chosen": chosen}, ensure_ascii=False, indent=1), encoding="utf-8")
     rules = [scan.to_rule(row) for row in chosen]
-    record_sources(research, rules, f"大搜尋照引擎成交重排 {folder.name}")
+    record_sources(research, rules, f"{'大搜尋舊快篩丟掉的照引擎成交重走' if rejected else '大搜尋照引擎成交重排'} {folder.name}")
     data, fp = daily.load(base)
     fingerprint, registry, cache, results = daily.fingerprint(base), TrialRegistry(research / "trials.jsonl"), {}, []
     for index, (row, rule) in enumerate(zip(chosen, rules, strict=True)):
@@ -280,7 +356,7 @@ def run(base: Path, research: Path, costs, folder: Path | None = None, weekly: i
                         "near_known": row["near_known"], "split_passes": row.get("split_passes"),
                         "since_2020": report["since_2020"]["excess"], "drawdown": report["strategy"]["max_drawdown"],
                         "tier": daily.tier(record.metrics)[0]})
-    summary = {"version": VERSION, "stamp": stamp, "arrays": str(newest), "read": read, "settings": sum(map(len, settings.values())),
+    summary = {"version": REJECTED if rejected else VERSION, "stamp": stamp, "arrays": str(newest), "read": dict(read), "settings": walked,
                "passed": len(rows), "passed_by_check": dict(Counter(row["check"] for row in rows)), "skipped": dict(skipped),
                "known": known, "finalists": len(chosen), "tiers": dict(Counter(item["tier"] for item in results)),
                "passing": sum(item["tier"] in daily.PASSING_TIERS for item in results), "results": results,
