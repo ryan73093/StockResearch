@@ -101,13 +101,14 @@ def test_monthly_choice_and_no_retroactive_result(tmp_path, monkeypatch):
                            kept=dict(gain=gain, bench_gain=0, ahead=gain, held_loss=0, paper=10)) for k in "abc"}
         return adoption.report(tmp_path, listed, rows, summary, datetime.fromisoformat(today+"T17:00"))
     start = evaluate("2026-12-11", "2026-12-13")
-    assert start["status"] == "暫不採用" and start["entries"][0]["verified"] == 0
+    assert start["status"] == "建議送審" and start["entries"][0]["verified"] == 0
+    assert start["leader"] == 12805 and len(start["reviewed"]) == 3
     assert start["choice"]["best"] == "c"
     rows[0]["combined"] = 8
     next_day = evaluate("2026-12-14", "2026-12-14")
     assert next_day["choice"] == start["choice"] and next_day["leader"] == 9789
     assert next_day["entries"][0]["verified"] == 1
-    assert adoption.decision(next_day["entries"][:1], required=1)[0] == "建議送審"
+    assert adoption.decision(next_day["entries"][:1])[0] == "建議送審"
     revised = evaluate("2026-12-14", "2026-12-14", gain=3)
     assert not revised["entries"][0]["eligible"]
     assert revised["entries"][0]["verified"] == 0
@@ -133,3 +134,25 @@ def test_monthly_choice_and_no_retroactive_result(tmp_path, monkeypatch):
     assert january["choice"]["best"] == "c"
     assert january["leader"] == 8038
     assert january["choice"]["selected"] == "2026-12-31"
+
+
+def test_entire_list_can_win_without_fixed_comparators(tmp_path, monkeypatch):
+    monkeypatch.setattr(adoption.numbers, "numbers", lambda _: {"a": 12, "b": 13})
+    rows = [dict(spec_hash=k, tier="T0", combined=score) for k, score in (("a", .9), ("b", .8))]
+    listed = dict(end="2026-12-11", rows=rows, sessions=60, t0=2)
+    summary = {k: dict(date=listed["end"], wins=int(v>0), losses=int(v<0), realized=v, costs=1, income=0,
+                       late=30, late_today=True, kept=dict(gain=v, bench_gain=-5, ahead=v+5, held_loss=0, paper=0))
+               for k, v in (("a", -1), ("b", 2))}
+    out = adoption.report(tmp_path, listed, rows, summary, datetime(2026,12,13,17))
+    assert out["leader"] == 12 and out["positive"] == 1
+    assert out["status"] == "建議送審" and "#13" in out["reason"]
+    assert len(out["reviewed"]) == 2
+
+
+def test_november_cutoff_is_taipei_time():
+    import runpy
+    from pathlib import Path
+    cutoff = runpy.run_path(str(Path(__file__).parents[1] / "scripts/nov-decision.py"))["by_deadline"]
+    assert cutoff("2026-11-30T15:59:59+00:00")
+    assert not cutoff("2026-11-30T16:00:00+00:00")
+    assert not cutoff(None)

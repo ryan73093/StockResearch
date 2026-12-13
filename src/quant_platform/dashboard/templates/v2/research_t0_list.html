@@ -9,14 +9,17 @@
 {% else %}缺少本期帳戶。{% endif %}
 {% endmacro %}
 <section class="dash-how">
+<h3>2026/11/30 首次判定 · 不建議採用</h3>
+<p>12/14 依當時存檔重建。串接 60 個交易日後，18 個一般風險、2 個高風險規則達到 T0。11 月名單帳戶自 10/1 起共模擬賣出 973 筆，20 戶賣出淨損益全為負。綜合第一 #7290 賣出虧 64,196 元，虧最少的 #7591 也虧 23,247 元。</p>
+<p class="small">#7290 的串接前向計分為 −10.93%，同期 0050 為 −11.44%。達到 T0 表示相對基準符合條件。每月帳戶的賣出損益另算。</p>
+<h3>最新採用判定 · {% if adoption and adoption.end == t.end %}{{ adoption.status }}{% else %}暫不採用{% endif %}</h3>
 <p class="small"><b>成交能力仍待驗證。</b>2026 年 11 月 2 日至 12 月 11 日，用同日盤後零股行情核對，嚴格在限價內且市場成交量足夠的委託，#9789 有 98／114 筆，#8038 有 104／143 筆，#12805 有 117／169 筆。前兩案原訂次日開收盤交易，盤後只作對照。符合量價也不保證成交。</p>
-<h3>第一版採用判定 · {% if adoption and adoption.end == t.end %}{{ adoption.status }}{% else %}暫不採用{% endif %}</h3>
 {% if adoption and adoption.end == t.end and adoption.entries %}
-<p>截至 {{ adoption.end }}，研究首選 #9789。{{ adoption.reason }}。下一交易日 {{ adoption.next }} 再核對。</p>
-{% if adoption.earliest and adoption.earliest > adoption.end %}<p class="small">若中間沒有中斷，首選最早在 {{ adoption.earliest }} 累積足夠當日紀錄。換引擎、缺資料或補做會重新計算連續天數。送審另看本期賣出淨利為正、前向計分不輸 0050 及仍是 T0。</p>{% endif %}
+<p>截至 {{ adoption.end }}，共評估 {{ adoption.count }} 個 T0，綜合第一 #{{ adoption.leader }}。本期賣出淨利為正的有 {{ adoption.positive }} 個。{{ adoption.reason }}。</p>
+<p class="small">補做天數照算，另列留存天數供核查。下方列綜合第一、送審首選及固定對照。研究建議另看本期賣出淨利和計分，沒有更動 T0 門檻。</p>
 {% for item in adoption.entries %}
 <details class="small"{% if loop.first %} open{% endif %}>
-<summary>#{{ item.number or '待查' }}{% if item.dynamic %}（本月選定的綜合第一名）{% endif %} · {{ item.status }} · 事前紀錄 {{ item.verified }}／{{ adoption.needed }} 天</summary>
+<summary>#{{ item.number or '待查' }}{% if item.dynamic %}（本月選定的綜合第一名）{% endif %} · {{ item.status }}{% if item.verified is not none %} · 選定後連續留存 {{ item.verified }} 天{% endif %}</summary>
 <p>{{ item.reason }}。{{ cash_result(item.account) }}</p>
 {% if item.key %}<a href="/research/forward/{{ item.key }}">核對當天委託與逐筆成交</a>{% endif %}
 </details>

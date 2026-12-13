@@ -160,7 +160,7 @@ def collect(research: str | Path, now: datetime | None = None) -> dict[str, obje
     month = lists(research, now.date())
     forward = last_forward(research)
     try:
-        adoption = json.loads((research / "adoption" / "v1" / "reports" / f"{due}.json").read_text(encoding="utf-8"))
+        adoption = json.loads((research / "adoption" / "v1" / "assessments" / f"{due}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         adoption = None
     return {"at": now.isoformat(timespec="minutes"), "due": due.isoformat(),
@@ -245,12 +245,13 @@ def render(state: dict[str, object]) -> str:
     lines.append(f"  第一次可能有 T0：{linked['first_t0']} 收盤後（路線圖日期表）")
     if state.get("adoption"):
         result = state["adoption"]
-        lines += ["", f"採用判定（{due} 首次存檔）：{result['status']}，{result['reason']}"]
+        lines += ["", f"採用判定（{due} 首次存檔）：全數評估 {result['count']} 個 T0，綜合第一 #{result['leader']}，"
+                      f"{result['status']}，{result['reason']}"]
         for entry in result["entries"]:
             a = entry["account"]
             if a:
                 lines.append(f"  #{entry['number']} 本期模擬賣出 {a['sales']} 筆，淨損益 {a['realized']:+,.0f} 元，"
-                             f"計分比 0050 {a['ahead']:+,.0f} 元，事前紀錄 {entry['verified']} 天")
+                             f"計分比 0050 {a['ahead']:+,.0f} 元")
     return "\n".join(lines)
 
 

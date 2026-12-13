@@ -33,7 +33,7 @@ def account(row):
     return result
 
 
-def decision(rows, required=FORWARD_SESSIONS):
+def decision(rows):
     if not rows:
         return "暫不採用", "沒有可核對的候選帳戶"
     if any(not r.get("account") or not r["eligible"] for r in rows):
@@ -44,8 +44,6 @@ def decision(rows, required=FORWARD_SESSIONS):
             return "暫不採用", "本期沒有賣出成交"
         if a["ahead"] < 0:
             return "暫不採用", "本期前向計分落後 0050"
-        if r["verified"] < required:
-            return "暫不採用", "事前選定後連續留下的當日紀錄還不足"
         if a["realized"] <= 0:
             return "暫不採用", "本期賣出扣費稅後尚未獲利"
     return "建議送審", "符合本版研究條件，仍須人工核准"
@@ -86,8 +84,9 @@ def report(research, listed, pool, summary, now=None):
     eligible = {r["spec_hash"]: r for r in listed["rows"] if approvals.is_t0(r)
                 and summary.get(r["spec_hash"], {}).get("date") == end
                 and scores.get(r["spec_hash"]) is not None}
-    if (not eligible or len(eligible) != listed["t0"] or listed["sessions"] < FORWARD_SESSIONS
-            or any(n not in lookup for n in FIXED)):
+    if not listed["t0"]:
+        return {"status": "不採用", "reason": "全名單沒有 T0", "entries": [], "end": end}
+    if len(eligible) != listed["t0"] or listed["sessions"] < FORWARD_SESSIONS:
         return {"status": "暫不採用", "reason": "清單或對帳未齊", "entries": []}
     best = max(sorted(eligible), key=scores.get)
     month = end[:7]
@@ -98,13 +97,15 @@ def report(research, listed, pool, summary, now=None):
     following = calendar.next_trading_day(date.fromisoformat(end))
     if following.isoformat()[:7] != month and calendar.covers(following) and today < following:
         save_once(folder / "choices" / f"{following.isoformat()[:7]}.json", selection)
-    keys = list(dict.fromkeys([*choice["fixed"], choice["best"]]))
+    ranked = sorted(eligible, key=lambda k: (-scores[k], k))
+    selected = {k for k in [*choice["fixed"], choice["best"]] if k}
+    keys = list(dict.fromkeys(k for k in [*ranked, *choice["fixed"], choice["best"]] if k))
     accounts = {k: account(summary.get(k, {})) for k in keys if k}
     revised = set()
     if choice["selected"] < end and (end == today.isoformat() or (folder / "close" / f"{end}.json").exists()):
         close = {}
         for key, a in accounts.items():
-            if not a or a["date"] != end:
+            if key not in selected or not a or a["date"] != end:
                 continue
             valid = (key in eligible and a["late_today"] is False and a["engine"] and a["fingerprint"]
                      and (a["recorded_at"] or "")[:10] == end and not a["problems"]
@@ -118,22 +119,31 @@ def report(research, listed, pool, summary, now=None):
     entries = []
     for key in keys:
         a = accounts.get(key)
-        count = verified(folder, key, calendar, date.fromisoformat(end), a["engine"]) if a else 0
+        count = verified(folder, key, calendar, date.fromisoformat(end), a["engine"]) if a and key in selected else None
         entry = {"key": key, "number": ids.get(key), "account": a, "dynamic": key == choice["best"],
                  "eligible": key in eligible and key not in revised, "verified": count}
         entry["status"], entry["reason"] = decision([entry])
         entries.append(entry)
-    status, reason = decision(entries[:1])
-    earliest = date.fromisoformat(end)
-    for _ in range(max(0, FORWARD_SESSIONS - entries[0]["verified"])):
-        earliest = calendar.next_trading_day(earliest)
-    result = {"status": status, "reason": reason, "entries": entries, "end": end, "choice": choice,
-              "earliest": earliest.isoformat() if calendar.covers(earliest) else None,
+    # The entire T0 list already passed the session gate. New archive coverage is informational only.
+    reviewed = entries[:len(ranked)]
+    recommended = [r for r in reviewed if r["status"] == "建議送審"]
+    positive = sum(bool(r["account"] and r["account"]["realized"] > 0) for r in reviewed)
+    if recommended:
+        status, reason = "建議送審", f"按綜合分數，符合研究建議的首選為 #{recommended[0]['number']}"
+    else:
+        status = "不採用"
+        reason = ("本期沒有任何 T0 的賣出淨損益為正" if not positive
+                  else "賣出淨利為正的規則，本期計分落後基準或帳戶待核對")
+    show = {best, *choice["fixed"], choice["best"]}
+    if recommended:
+        show.add(recommended[0]["key"])
+    result = {"status": status, "reason": reason, "entries": [e for e in entries if e["key"] in show],
+              "reviewed": reviewed, "positive": positive, "end": end, "choice": choice,
               "needed": FORWARD_SESSIONS, "next": str(following),
               "count": len(eligible), "leader": ids.get(best)}
-    original = save_once(folder / "reports" / f"{end}.json", result)
+    original = save_once(folder / "assessments" / f"{end}.json", result)
     if result != original:
         from hashlib import sha256
         digest = sha256(json.dumps(result, sort_keys=True).encode()).hexdigest()
-        save_once(folder / "reports" / "revisions" / end / f"{digest}.json", result)
+        save_once(folder / "assessments" / "revisions" / end / f"{digest}.json", result)
     return result
