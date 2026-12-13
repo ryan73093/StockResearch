@@ -149,6 +149,10 @@ MODELS = {"ml_gbm": {"version": "gbm-1.0.0", "label": "rank"},
           # (model_deep2.SEEDS_OF); no rule reads them
           "ml_deep2_again": {"version": "dl-2.1.1", "label": "deep2"},
           "ml_deep2_seeds": {"version": "dl-2.1.2", "label": "deep2"},
+          # 2026-12-13 (QuantBench 2025): dl-2.1.0 learning the day's rank correlation, and dl-2.1.0 choosing its
+          # epoch on held-out stretches across the years (model_deep2 "ic", SCATTERED)
+          "ml_deep2_ic": {"version": "dl-2.9.0", "label": "deep2"},
+          "ml_deep2_scattered": {"version": "dl-2.9.1", "label": "deep2"},
           # 2026-10-20: dl-2.1.0 refitted every month (model_deep2.MONTHLY)
           "ml_deep2_monthly": {"version": "dl-2.6.0", "label": "deep2"},
           # 2026-10-22 (集保因子第五版): dl-2.1.0 seeing model I's features (the holder brackets too)

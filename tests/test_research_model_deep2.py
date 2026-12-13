@@ -828,3 +828,52 @@ def test_the_seed_measurement_versions_are_the_plain_version_with_other_seeds_an
     meta = model.train(_panel()[1], tmp_path / "dl-2.1.2", years=[2017], label="deep2", version="dl-2.1.2")
     assert meta["seeds"] == [10, 11] and meta["architecture"] == "gru" and meta["gate"]["passed"] is False
     assert sorted(path.name for path in (tmp_path / "dl-2.1.2").glob("2017-*.pt")) == ["2017-10.pt", "2017-11.pt"]
+
+
+def test_the_rank_correlation_loss_and_the_scattered_held_out_days_by_hand():
+    """2026-12-13 (docs/research/results.md「深度學習的訓練方式」): dl-2.9.0's loss is minus the day's correlation with
+    the label's ranks; dl-2.9.1 holds out a fifth of 60-session stretches drawn by the year, no training day within
+    HORIZON sessions of a held-out one."""
+    import torch
+
+    from quant_platform.research.model import HORIZON
+
+    target = torch.tensor([0.30, 0.02, 0.0, -0.01, -0.05, 0.01, -0.03, 0.02, -0.02, 0.03])
+    groups = [(0, 10)]
+    order = target.argsort().argsort().float()
+    assert abs(float(model_deep2._loss("ic", order * 3 + 1, target, groups)) + 1) < 1e-5     # the same order: -1
+    assert abs(float(model_deep2._loss("ic", -order, target, groups)) - 1) < 1e-5
+    assert model_deep2.LOSSES["dl-2.9.0"] == "ic" and model_deep2.LOSSES["dl-2.9.1"] == model_deep2.LOSSES["dl-2.1.0"]
+    for version in ("dl-2.9.0", "dl-2.9.1"):
+        assert model_deep2.AGAINST_OF[version] == "dl-2.1.0" and model_deep2.gate_years(version) == (2021, 2022, 2023, 2024, 2025)
+        assert model_deep2.seeds_of(version) == model_deep2.SEEDS and version not in model_deep2.ARCHITECTURES
+    known = list(range(100, 1300))
+    held, train = model_deep2.scattered(known, 2021)
+    assert (held, train) == model_deep2.scattered(known, 2021) and held != model_deep2.scattered(known, 2022)[0]
+    assert len({(day - 100) // 60 for day in held}) == 4 and len(held) == 240           # 20 stretches, a fifth
+    assert held != known[-240:]                                                         # not simply the last fifth
+    assert all(min(abs(day - other) for other in held) > HORIZON for day in train)
+    assert len(train) + len(held) < len(known) and not set(train) & set(held)
+
+
+def test_a_version_that_can_no_longer_pass_stops_by_itself(monkeypatch, tmp_path):
+    """2026-12-13: dl-2.9.x stop once the gate's years not better than dl-2.1.0 leave fewer than four to be."""
+    gated = (2021, 2022, 2023, 2024, 2025)
+    yardstick = {"years": {str(year): {"top20_gain": 0.02} for year in gated}}
+    meta = {"years": {"2021": {"top20_gain": 0.01}}}
+    assert model_deep2.hopeless(meta, yardstick, gated) == []
+    meta["years"]["2022"] = {"top20_gain": 0.02}                                          # a tie is not better
+    assert model_deep2.hopeless(meta, yardstick, gated) == [2021, 2022]
+    assert model_deep2.hopeless({"years": {"2021": {"top20_gain": 0.03}, "2022": {"top20_gain": 0.03}}}, yardstick, gated) == []
+    monkeypatch.setattr(model_deep2, "EPOCHS", 1)
+    monkeypatch.setattr(model_deep2, "SEEDS", (0,))
+    monkeypatch.setattr(model_deep2, "LENGTH", 10)
+    monkeypatch.setattr(model_deep2, "RECENT_GATE_YEARS", (2017, 2018))                # the panel's 2016 is too short
+    monkeypatch.setattr(model_deep2, "D3_COUNT", 2)
+    for name, years in (("gbm-2.2.0", {}), ("dl-2.1.0", {str(year): {"top20_gain": 9.0} for year in (2017, 2018)})):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "meta.json").write_text(json.dumps({"version": name, "features": ["momentum_3"], "years": years}),
+                                                   encoding="utf-8")
+    meta = model.train(_panel()[1], tmp_path / "dl-2.9.1", years=[2017, 2018], label="deep2", version="dl-2.9.1")
+    assert list(meta["years"]) == ["2017"] and "已經不可能" in meta["stopped"] and "gate" not in meta
+    assert meta["years"]["2017"]["held_days"] > 0 and meta["years"]["2017"]["train_days"] > 0

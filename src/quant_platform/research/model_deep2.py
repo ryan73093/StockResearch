@@ -228,6 +228,53 @@ for _new in SEEDS_OF:
     AGAINST_OF[_new] = D3_AGAINST
 RECENT_GATED.update(SEEDS_OF)
 
+# 2026-12-13 (docs/research/results.md「深度學習的訓練方式：學每天的排序相關、保留期分散在各年」, written before the
+# run; QuantBench 2025): dl-2.1.0 with one change each. dl-2.9.0 learns each day's correlation of its scores with the
+# label's ranks (the IC) instead of the day's top tenth; dl-2.9.1 chooses its epoch on held-out stretches drawn across
+# the years (``scattered``) instead of the last fifth. Retraining more often was dl-2.6.0 (monthly, no better).
+LOSSES["dl-2.9.0"] = "ic"
+LOSSES["dl-2.9.1"] = LOSSES["dl-2.1.0"]
+SCATTERED = {"dl-2.9.1"}
+SCATTER_BLOCK = 60                      # sessions in a held-out stretch; a fifth of the stretches, drawn by the year
+for _new in ("dl-2.9.0", "dl-2.9.1"):
+    AGAINST_OF[_new] = D3_AGAINST
+RECENT_GATED.update(("dl-2.9.0", "dl-2.9.1"))
+# the training stops once the gate's years not better than its yardstick leave fewer than D3_COUNT to be (使用者
+# 11/28: a run its gate has already decided against is stopped at once)
+STOP_EARLY = {"dl-2.9.0", "dl-2.9.1"}
+
+
+def scattered(known: list[int], year: int, block: int = SCATTER_BLOCK,
+              share: float = HELD_OUT) -> tuple[list[int], list[int]]:
+    """dl-2.9.1: the held-out days, a ``share`` of the stretches of ``block`` sessions drawn by the fold's year (the same
+    for every seed), and the training days — every other known day more than HORIZON sessions from a held-out one on
+    either side (their labels would overlap)."""
+    from quant_platform.research.model import HORIZON
+
+    first = known[0]
+    stretches = sorted({(column - first) // block for column in known})
+    chosen = set(np.random.default_rng(year).choice(stretches, size=max(1, round(len(stretches) * share)),
+                                                    replace=False).tolist())
+    held = [column for column in known if (column - first) // block in chosen]
+    marks = np.asarray(held)
+    train = [column for column in known if (column - first) // block not in chosen
+             and int(np.abs(marks - column).min()) > HORIZON]
+    return held, train
+
+
+def hopeless(meta: dict, against: dict, years: tuple[int, ...]) -> list[int]:
+    """STOP_EARLY: the gate's years already fitted that are not better than the yardstick's, once so many that fewer
+    than D3_COUNT can be better; else []. A year the yardstick lacks is not counted."""
+    worse = []
+    for year in years:
+        if str(year) not in (meta.get("years") or {}):
+            continue
+        theirs = (((against.get("years") or {}).get(str(year))) or {}).get("top20_gain")
+        mine = meta["years"][str(year)].get("top20_gain")
+        if theirs is not None and (mine is None or mine <= theirs):
+            worse.append(year)
+    return worse if len(years) - len(worse) < D3_COUNT else []
+
 
 def seeds_of(version: str) -> tuple[int, ...]:
     if version in SEEDS_OF:
@@ -587,6 +634,13 @@ def _loss(kind: str, predicted, target, groups: list[tuple[int, int]], symbols: 
             held.append(torch.zeros(size, device=predicted.device, dtype=weight.dtype).index_add(0, index[start:end], weight))
         turnover = torch.stack([0.5 * (held[number + 1] - held[number]).abs().sum() for number in range(0, len(held) - 1, 2)])
         return 100 * (-(torch.stack(gains).mean() / DIRECT_WEEKS - DIRECT_COST * turnover.mean()) + torch.stack(spread).mean())
+    if kind == "ic":                     # dl-2.9.0: minus the days' correlation with the label's ranks
+        days = []
+        for start, end in groups:
+            guess, ranks = predicted[start:end], target[start:end].argsort().argsort().to(predicted.dtype)
+            guess, ranks = guess - guess.mean(), ranks - ranks.mean()
+            days.append((guess * ranks).sum() / torch.clamp(guess.norm() * ranks.norm(), min=1e-8))
+        return -torch.stack(days).mean()
     if kind == "top10":
         positive = torch.zeros_like(target)
         for start, end in groups:
@@ -1223,9 +1277,12 @@ def train(fp, out_dir: str | Path, version: str, years: list[int] | None = None,
                      and (judged is None or judged[0][column].size >= 50)]
             if len(known) < 120:
                 continue
-            cut = int(len(known) * (1 - HELD_OUT))
-            held_days = known[cut:]
-            train_days = [column for column in known[:cut] if column < held_days[0] - HORIZON]   # purged
+            if version in SCATTERED:
+                held_days, train_days = scattered(known, year)
+            else:
+                cut = int(len(known) * (1 - HELD_OUT))
+                held_days = known[cut:]
+                train_days = [column for column in known[:cut] if column < held_days[0] - HORIZON]   # purged
             networks, curves, states = [], [], []
             begun = None
             if pretrainer:
@@ -1295,6 +1352,14 @@ def train(fp, out_dir: str | Path, version: str, years: list[int] | None = None,
             item = meta["years"][str(year)]
             job.update(done=number + 1, total=len(order),
                        current=f"{year}：樣本外 IC {item['ic']}、前 20 名多 {item['top20_gain']}")
+        if version in STOP_EARLY and year in gated:
+            path = out.parent / AGAINST_OF[version] / "meta.json"
+            worse = hopeless(meta, json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}, gated)
+            if worse:
+                meta["stopped"] = (f"{'、'.join(map(str, worse))} 沒有比 {AGAINST_OF[version]} 好，"
+                                   f"{gated[0]}～{gated[-1]} 已經不可能有 {D3_COUNT} 年比較好，停在這裡")
+                files.write_text(meta_path, json.dumps(meta, ensure_ascii=False, indent=1))
+                break
     if all(str(year) in meta["years"] for year in gate_years(version)):      # 2026-10-29: its own gate's years
         meta["gate"] = _judge_with(fp, version, meta, out)
     files.write_text(meta_path, json.dumps(meta, ensure_ascii=False, indent=1))
