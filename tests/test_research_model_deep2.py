@@ -856,6 +856,16 @@ def test_the_rank_correlation_loss_and_the_scattered_held_out_days_by_hand():
     assert len(train) + len(held) < len(known) and not set(train) & set(held)
 
 
+def test_the_trained_year_line_prints_only_what_the_model_records():
+    from quant_platform.research.__main__ import year_line
+
+    deep = {"train_days": 1325, "held_days": 337, "ic": 0.1178, "top20_gain": 0.01159}
+    assert year_line(deep) == "訓練 1325 天、樣本外 IC 0.1178、前 20 名 0.01159"
+    tree = {"train_rows": 9, "ic": 0.05, "ic_positive": 0.6, "top_fifth_rank_gap": 0.1, "top_fifth_gain": 0.01, "top20_gain": 0.02}
+    assert year_line(tree) == ("訓練 9 筆、樣本外 IC 0.05、IC 為正的週 0.6、前五分之一排名多 0.1、"
+                               "20 日報酬比中位數多：前五分之一 0.01、前 20 名 0.02")
+
+
 def test_a_version_that_can_no_longer_pass_stops_by_itself(monkeypatch, tmp_path):
     """2026-12-13: dl-2.9.x stop once the gate's years not better than dl-2.1.0 leave fewer than four to be."""
     gated = (2021, 2022, 2023, 2024, 2025)

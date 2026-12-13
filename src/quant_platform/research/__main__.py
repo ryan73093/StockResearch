@@ -343,6 +343,15 @@ def _daily(args, registry: TrialRegistry) -> int:
     return 1 if failed else 0
 
 
+def year_line(item: dict) -> str:
+    """One year of a trained model, only the fields that model records (a deep model has no rows or weekly IC)."""
+    rows = item.get("train_rows", item.get("train_samples"))
+    parts = [f"訓練 {rows} 筆" if rows is not None else f"訓練 {item.get('train_days')} 天", f"樣本外 IC {item.get('ic')}"]
+    parts += [f"{name} {item[key]}" for name, key in (("IC 為正的週", "ic_positive"), ("前五分之一排名多", "top_fifth_rank_gap"),
+                                                       ("20 日報酬比中位數多：前五分之一", "top_fifth_gain")) if key in item]
+    return "、".join(parts + [f"前 20 名 {item.get('top20_gain')}"])
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="研究回測（相同現金流對照定期定額）")
     parser.add_argument(
@@ -825,9 +834,11 @@ def main() -> int:
                 from quant_platform.research.model_deep2 import gate as deep2_gate
 
                 check = deep2_gate(research_model.models_root(Path(args.base)), version)
-                job.payload["summary"] = (f"{len(meta['years'])} 個年度模型；2016～2020 前 20 名多 {check.get('top20_gain')}"
+                span = f"{check['years'][0]}～{check['years'][-1]}" if check.get("years") else "2016～2020"
+                job.payload["summary"] = (f"{len(meta['years'])} 個年度模型；{span} 前 20 名多 {check.get('top20_gain')}"
                                           f"（{check.get('against')} {check.get('against_top20_gain')}）；"
-                                          f"門檻{'通過' if check['passed'] else '沒過'}")
+                                          f"門檻{'通過' if check['passed'] else '沒過'}"
+                                          + (f"；{meta['stopped']}" if meta.get("stopped") else ""))
                 print(check, flush=True)
             if label == "deep_risk2":           # 2026-10-17: R3's registered gate
                 check = meta.get("gate") or {}
@@ -843,10 +854,7 @@ def main() -> int:
                                           f"波動對照 {check['auc_volatility']}；門檻{'通過' if check['passed'] else '沒過'}")
                 print(check, flush=True)
         for year, item in meta["years"].items():
-            print(f"{year}：訓練 {item.get('train_rows', item.get('train_samples'))} 筆、樣本外 IC {item.get('ic')}、"
-                  f"IC 為正的週 {item.get('ic_positive')}、前五分之一排名多 {item.get('top_fifth_rank_gap')}、"
-                  f"20 日報酬比中位數多：前五分之一 {item.get('top_fifth_gain')}、前 20 名 {item.get('top20_gain')}",
-                  flush=True)
+            print(f"{year}：{year_line(item)}", flush=True)
         return 0
 
     if args.command == "snapshot":          # S9-W05: the stock page's factor snapshot (worker 15:45)
