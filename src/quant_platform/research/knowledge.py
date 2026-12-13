@@ -437,7 +437,7 @@ def _index(research: str | Path) -> dict[str, object]:
         for token, count in counts.items():
             postings[token].append((number, count))
     _CACHE.clear()
-    _CACHE.update(key=key, entries=rows, postings=dict(postings), lengths=lengths,
+    _CACHE.update(key=key, entries=rows, by_id={row["id"]: row for row in reversed(rows)}, postings=dict(postings), lengths=lengths,
                   average=(sum(lengths) / len(lengths)) if lengths else 1.0)
     return _CACHE
 
@@ -629,7 +629,7 @@ def gist(entry: dict[str, object], length: int = 160) -> str:
 
 
 def find(research: str | Path, entry_id: str) -> dict[str, object] | None:
-    return next((entry for entry in entries(research) if entry["id"] == entry_id), None)
+    return _index(research)["by_id"].get(entry_id)
 
 
 def listed(research: str | Path, kind: str = "", verdict: str = "", limit: int = 200) -> list[dict[str, object]]:

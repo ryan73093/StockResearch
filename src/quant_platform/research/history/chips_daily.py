@@ -259,11 +259,11 @@ def fetch_revenue(base: Path, client: OfficialHistoryClient) -> dict[str, object
         month = max(row["date"] for row in rows)
         compiled = max(row["available"] for row in rows)
         path = Path(base) / "raw" / "official_revenue" / exchange / f"{month:%Y%m}-{compiled:%Y%m%d}.json"
-        if not path.is_file():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            partial = path.with_suffix(".json.partial")
-            partial.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-            files.replace(partial, path, wait=120.0)
+        from hashlib import sha256
+        from quant_platform.research.evidence import publish
+        data = json.dumps(payload, ensure_ascii=False).encode()
+        if not publish(path, data) and path.read_bytes() != data:
+            publish(path.parent / "versions" / path.stem / (sha256(data).hexdigest() + ".json"), data)
         saved[exchange] = len(rows)
     return saved
 
@@ -273,7 +273,7 @@ def cached_revenue_rows(base: Path) -> Iterator[dict[str, object]]:
     import json
 
     folder = Path(base) / "raw" / "official_revenue"
-    paths = sorted(folder.rglob("*.json"), key=lambda path: path.stem.split("-")[-1]) if folder.is_dir() else []
+    paths = sorted(folder.glob("*/*.json"), key=lambda path: path.stem.split("-")[-1]) if folder.is_dir() else []
     for path in paths:
         try:
             yield from parse_revenue(json.loads(path.read_text(encoding="utf-8")))

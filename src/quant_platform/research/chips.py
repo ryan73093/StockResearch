@@ -224,6 +224,29 @@ def replace_parquet(table, path: Path, tries: int = 60) -> None:
             time.sleep(1)
 
 
+def append_revenue(path: Path, incoming):
+    """Keep the first value and availability used. Save subsequent editions separately."""
+    from hashlib import sha256
+    from quant_platform.research.evidence import publish
+
+    if not path.exists() or not pq.read_metadata(path).num_rows:
+        return incoming
+    old = pq.read_table(path)
+    if not incoming.num_rows:
+        return old
+    incoming = incoming.select(old.column_names).cast(old.schema)
+    before = old.to_pandas().set_index(["code", "date"])
+    after = incoming.to_pandas().set_index(["code", "date"])
+    if not before.index.is_unique or not after.index.is_unique:
+        raise ValueError("月營收同一公司月份有重複資料，保留原檔")
+    common = before.index.intersection(after.index)
+    changes = after.loc[common].compare(before.loc[common])
+    if not changes.empty:
+        data = changes.rename(columns={"self": "incoming", "other": "original"}, level=1).to_csv().encode()
+        publish(path.parent / "revenue_versions" / (sha256(data).hexdigest() + ".csv"), data)
+    return pa.concat_tables([old, incoming.filter(pa.array(~after.index.isin(before.index)))])
+
+
 def build(history: str | Path, job=None) -> dict[str, int]:
     """One Parquet per dataset with the columns the factors use; returns rows written. FinMind's download
     first, then the exchanges' daily reports for the days it does not have (research/history/chips_daily.py)."""
@@ -330,6 +353,8 @@ def build(history: str | Path, job=None) -> dict[str, int]:
                     columns["month"].append(month)
         _add_official(base, dataset, columns)
         table = pa.table(columns)
+        if dataset == "TaiwanStockMonthRevenue":
+            table = append_revenue(out / f"{dataset}.parquet", table)
         replace_parquet(table, out / f"{dataset}.parquet")
         written[dataset] = table.num_rows
     if job:

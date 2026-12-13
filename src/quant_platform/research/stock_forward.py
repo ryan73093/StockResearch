@@ -538,12 +538,13 @@ class StockForwardTracker:
                 start, index = state["size"], state["index"]
             handle.seek(start)
             position = start
-            marker = b'"rule_hash": "'
+            marker = re.compile(br'"rule_hash"\s*:\s*"([^"]+)"')
             for line in handle:
-                at = line.find(marker)
-                if at >= 0:
-                    begin = at + len(marker)
-                    index.setdefault(line[begin:line.find(b'"', begin)].decode("ascii", "replace"), []).append(position)
+                match = marker.search(line)
+                if match:
+                    index.setdefault(match[1].decode("ascii", "replace"), []).append(position)
+                elif line.strip():
+                    raise ValueError(f"前向紀錄缺少規則編號，位置 {position}")
                 position += len(line)
         _OFFSETS[key] = {"size": stat.st_size, "mtime": stat.st_mtime_ns, "head": head, "index": index}
         return index
@@ -816,6 +817,8 @@ class StockForwardTracker:
             logging.getLogger(__name__).error("Forward: %s of %s accounts could not be recorded; the first: %s",
                                               len(self.failures), len(items), self.failures[0], exc_info=first_error)
         if written:
+            from quant_platform.research.evidence import preserve
+            preserve(self._folder, "accounts", written)
             self._folder.mkdir(parents=True, exist_ok=True)
             with self.log_path.open("a", encoding="utf-8") as handle:
                 for record in written:
@@ -896,18 +899,12 @@ class StockForwardTracker:
     def _summary(self, only: str | None = None, finals: dict | None = None) -> list[dict[str, object]]:
         from quant_platform.research.holding import named
 
-        records = self.records_of(only) if only else self.records()
         marks = self.rebases()
-        problems = reconcile(records, marks)
         finals = final_validation(self._base) if finals is None else finals
         rows = []
-        by_rule: dict[str, list[dict[str, object]]] = {}
-        for record in records:
-            by_rule.setdefault(record["rule_hash"], []).append(record)
-        for item in self.tracked():
-            if only and item["rule_hash"] != only:
-                continue
-            mine = by_rule.get(item["rule_hash"], [])
+        items = [item for item in self.tracked() if not only or item["rule_hash"] == only]
+        for item, mine in self._accounts(items):
+            problems = reconcile(mine, marks)
             latest = mine[-1] if mine else None
             traded = next((record for record in reversed(mine) if record["trades_today"]), None)
             based = marks.get(item["rule_hash"]) or {}
@@ -938,11 +935,34 @@ class StockForwardTracker:
                 "final": finals.get(item["rule_hash"]), "stopped": item.get("stopped"), "stop_reason": item.get("stop_reason"),
                 "rebased": sorted((marks.get(item["rule_hash"]) or {}).items()),
                 "realized": results["realized"], "wins": results["wins"], "losses": results["losses"],
+                "sales": results["sells"], "income": sum(day.get("income_today", 0) for day in by_day.values()),
+                "fingerprint": latest.get("data_fingerprint") if latest else None,
+                "engine": latest.get("daily_engine") if latest else None,
+                "recorded_at": latest.get("recorded_at") if latest else None,
+                "late_today": latest.get("late") if latest else None,
                 "unrealized": results["unrealized"], "sell_all": cashed,
                 # 2026-10-29 (使用者：我拿到的才叫賺): the result that ranks and is reported — gains once sold, every loss
                 "kept": kept(latest, results["positions"], self._costs) if latest else None,
             })
         return rows
+
+    def _accounts(self, items):
+        """Use the byte index once and hold just one account's full history at a time."""
+        if not self.log_path.exists():
+            for item in items:
+                yield item, []
+            return
+        index = self._offsets()
+        with self.log_path.open("rb") as f:
+            for item in items:
+                mine = []
+                for offset in index.get(item["rule_hash"], ()):
+                    f.seek(offset)
+                    record = json.loads(f.readline())
+                    if record["rule_hash"] != item["rule_hash"]:
+                        raise ValueError("前向紀錄讀取時已更換，請重新讀取")
+                    mine.append(record)
+                yield item, mine
 
     @property
     def meta_path(self) -> Path:

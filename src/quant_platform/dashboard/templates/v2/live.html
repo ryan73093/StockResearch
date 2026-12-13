@@ -10,6 +10,9 @@
 </header>
 {% endblock %}
 {% block content %}
+{% macro stock_link(code, name) %}
+{% if name %}<a href="/stock/{{ code }}">{{ code }} {{ name }}</a>{% else %}{{ code }} <small>個股快照未收錄</small>{% endif %}
+{% endmacro %}
 {% macro stock_table(rows) %}
   <div class="table-wrap table-wrap--stack">
     <table class="table--stack">
@@ -17,7 +20,7 @@
       <tbody>
       {% for row in rows %}
         <tr>
-          <td data-primary><a href="/stock/{{ row.code }}">{{ row.code }} {{ row.name }}</a></td>
+          <td data-primary>{{ stock_link(row.code, row.name) }}</td>
           <td data-label="產業">{{ row.industry or '—' }}</td>
           <td class="num" data-label="成交值">{% if row.amount >= 1e8 %}{{ '{:,.1f}'.format(row.amount / 1e8) }} 億{% else %}{{ '{:,.0f}'.format(row.amount / 1e4) }} 萬{% endif %}</td>
           <td class="num {{ 'up' if row.net > 0 else 'down' }}" data-label="外盤減內盤">{% if row.net|abs >= 1e8 %}{{ '{:,.1f}'.format(row.net / 1e8) }} 億{% else %}{{ '{:,.0f}'.format(row.net / 1e4) }} 萬{% endif %}</td>
@@ -60,7 +63,7 @@
           <td class="num {{ 'up' if entry.net > 0 else ('down' if entry.net < 0 else '') }}" data-label="外盤減內盤">{{ money(entry.net) }}</td>
           <td class="num" data-label="外盤比">{{ '{:.0%}'.format(entry.bought) if entry.bought is not none else '—' }}</td>
           <td class="num" data-label="漲／跌家數"><span class="up">{{ entry.up }}</span>／<span class="down">{{ entry.down }}</span></td>
-          <td data-label="主動買超最多">{% if entry.leader %}<a href="/stock/{{ entry.leader }}">{{ entry.leader }} {{ entry.name }}</a>{% endif %}</td>
+          <td data-label="主動買超最多">{% if entry.leader %}{{ stock_link(entry.leader, entry.name) }}{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>

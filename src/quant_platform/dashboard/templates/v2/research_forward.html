@@ -16,9 +16,14 @@
 {# 2026-10-29 (使用者：我拿到的才叫賺，拿到的才叫賠；未實現損益你也算賺錢哦): the result counted first — a gain once sold,
    every loss sold or still held; the held stocks' paper gains shown apart and not counted #}
 {% set got = forward.kept %}
+{% if forward.results %}
+<p><strong>本期模擬賣出 {{ forward.results.sells }} 筆，扣除買賣費稅後損益 {{ '{:+,.0f}'.format(forward.results.realized) }} 元。</strong>
+{% if not forward.results.sells %}尚未賣出，沒有賣出獲利。{% endif %}
+下方計分另含股利、退還股款及未賣虧損，未賣獲利不算。</p>
+{% endif %}
 <div class="kpis kpis--page kpis--four">
   {% if got %}
-  <div class="kpi"><div class="kpi__label">實際結果（賺的只算賣掉的）</div><div class="kpi__value {{ 'up' if got.gain > 0 else ('down' if got.gain < 0 else '') }}">{{ '{:+,.0f}'.format(got.gain) }}<small> 元</small></div></div>
+  <div class="kpi"><div class="kpi__label">前向計分（含持股虧損）</div><div class="kpi__value {{ 'up' if got.gain > 0 else ('down' if got.gain < 0 else '') }}">{{ '{:+,.0f}'.format(got.gain) }}<small> 元</small></div></div>
   <div class="kpi"><div class="kpi__label">同樣的錢買 0050（今天賣掉）</div><div class="kpi__value {{ 'up' if got.bench_gain > 0 else ('down' if got.bench_gain < 0 else '') }}">{{ '{:+,.0f}'.format(got.bench_gain) }}<small> 元</small></div></div>
   <div class="kpi"><div class="kpi__label">比 0050</div><div class="kpi__value {{ 'up' if got.ahead > 0 else ('down' if got.ahead < 0 else '') }}">{{ '{:+,.0f}'.format(got.ahead) }}<small> 元</small></div></div>
   <div class="kpi"><div class="kpi__label">還沒拿到的帳面獲利（不算）</div><div class="kpi__value">{{ '{:,.0f}'.format(got.paper) }}<small> 元</small></div></div>
@@ -35,7 +40,7 @@
 <section class="card">
   <div class="card__head"><h2>連續上名單的前向紀錄</h2><span class="muted small">{{ chain.parts[0].from }}～{{ chain.parts[-1].to }}，串接 {{ chain.sessions }}／{{ chain_needed }} 個交易日（{{ chain.parts|length }} 份名單的帳戶接起來；這個月的帳戶是其中 {{ forward.sessions }} 天）</span></div>
   <dl class="facts">
-    <div><dt>這個策略（已拿到的錢）</dt><dd class="{{ 'up' if chain['return'] > 0 else 'down' }}">{{ '{:+.2%}'.format(chain['return']) }}</dd></div>
+    <div><dt>這個策略（前向計分）</dt><dd class="{{ 'up' if chain['return'] > 0 else 'down' }}">{{ '{:+.2%}'.format(chain['return']) }}</dd></div>
     <div><dt>同期 0050（當天賣掉）</dt><dd class="{{ 'up' if chain.benchmark_return > 0 else 'down' }}">{{ '{:+.2%}'.format(chain.benchmark_return) }}</dd></div>
     <div><dt>比 0050</dt><dd class="{{ 'up' if chain.excess > 0 else 'down' }}">{{ '{:+.2f}'.format(chain.excess * 100) }} 個百分點</dd></div>
     {% if chain.sold_return is defined %}
@@ -46,10 +51,10 @@
     <div><dt>跟 0050 的連動</dt><dd>{{ '{:.2f}'.format(chain.beta) }} 倍</dd></div>
     {% endif %}
   </dl>
-  <table class="table--stack"><thead><tr><th>名單</th><th>帳戶起算</th><th>這段期間</th><th>交易日</th><th>策略</th><th>策略（都賣掉）</th><th>0050</th></tr></thead><tbody>
+  <table class="table--stack table--ledger"><thead><tr><th>名單</th><th>帳戶起算</th><th>這段期間</th><th>交易日</th><th>策略</th><th>策略（都賣掉）</th><th>0050</th></tr></thead><tbody>
   {% for part in chain.parts %}<tr><td data-primary>{{ part.list[5:7]|int }} 月名單</td><td data-label="帳戶起算">{{ part.since }}</td><td data-label="這段期間">{{ part.from }}～{{ part.to }}</td><td data-label="交易日">{{ part.sessions }} 天</td><td data-label="策略" class="{{ 'up' if part['return'] > 0 else 'down' }}">{{ '{:+.2%}'.format(part['return']) }}</td><td data-label="策略（都賣掉）" class="{{ 'up' if (part.sold_return or 0) > 0 else 'down' }}">{{ '{:+.2%}'.format(part.sold_return or 0) }}</td><td data-label="0050" class="{{ 'up' if part.benchmark_return > 0 else 'down' }}">{{ '{:+.2%}'.format(part.benchmark_return) }}</td></tr>{% endfor %}
   </tbody></table>
-  <p class="col-help">報酬是每天的實際結果（賺的只算賣掉拿到的、賠的連還拿著的都算）扣掉當天投入的錢後連乘。「都賣掉」是持股當天全部賣掉、扣掉賣出的費稅，還沒賣的賺的也算。兩種都列；滿 {{ chain_needed }} 個交易日、兩種都不輸 0050、對帳正常才是 T0（只有一種不輸的維持 T0 候選），第一次可能是 {{ first_t0[:10] }} 收盤後。「跟 0050 的連動」：這段期間 0050 每漲跌 1%，這個策略平均跟著動幾 %（兩邊都賣掉的錢，每天算）；比 1 小的在 0050 下跌時跌得少、上漲時也漲得少——0050 下跌的期間領先，有一部分只是因為連動低，不代表選股比較準。只是說明，不算進 T0。</p>
+  <p class="col-help">報酬是每天的前向計分（賺的只算賣掉拿到的、賠的連還拿著的都算）扣掉當天投入的錢後連乘。「都賣掉」是持股當天全部賣掉、扣掉賣出的費稅，還沒賣的賺的也算。兩種都列；滿 {{ chain_needed }} 個交易日、兩種都不輸 0050、對帳正常才是 T0（只有一種不輸的維持 T0 候選），第一次可能是 {{ first_t0[:10] }} 收盤後。「跟 0050 的連動」：這段期間 0050 每漲跌 1%，這個策略平均跟著動幾 %（兩邊都賣掉的錢，每天算）；比 1 小的在 0050 下跌時跌得少、上漲時也漲得少——0050 下跌的期間領先，有一部分只是因為連動低，不代表選股比較準。只是說明，不算進 T0。</p>
 </section>
 {% endif %}
 
@@ -57,8 +62,8 @@
 <section class="card">
   <div class="card__head"><h2>共同起跑線上的同一個策略</h2><span class="muted small">{{ board.common_start }} 起，所有策略同一天起跑</span></div>
   <dl class="facts">
-    <div><dt>名次（實際結果）</dt><dd>{{ board_row.rank or '—' }}{% if board.rows %}／{{ board.rows|selectattr('rank')|list|length }}{% endif %}</dd></div>
-    {% if board_row.kept %}<div><dt>實際結果</dt><dd class="{{ 'up' if board_row.kept.gain > 0 else 'down' }}">{{ '{:+,.0f}'.format(board_row.kept.gain) }} 元</dd></div>
+    <div><dt>名次（前向計分）</dt><dd>{{ board_row.rank or '—' }}{% if board.rows %}／{{ board.rows|selectattr('rank')|list|length }}{% endif %}</dd></div>
+    {% if board_row.kept %}<div><dt>前向計分</dt><dd class="{{ 'up' if board_row.kept.gain > 0 else 'down' }}">{{ '{:+,.0f}'.format(board_row.kept.gain) }} 元</dd></div>
     <div><dt>比 0050</dt><dd class="{{ 'up' if board_row.kept.ahead > 0 else 'down' }}">{{ '{:+,.0f}'.format(board_row.kept.ahead) }} 元</dd></div>{% endif %}
     <div><dt>含帳面的報酬（不算成績）</dt><dd>{{ '{:+.2%}'.format(board_row['return']) }}（比 0050 {{ '{:+.2%}'.format(board_row.excess) }}）</dd></div>
     <div><dt>回撤</dt><dd>{{ '{:.1%}'.format(board_row.max_drawdown) }}</dd></div>
@@ -95,7 +100,7 @@
   <div class="card__head"><h2>資產走勢</h2><span class="muted small">每個交易日 15:30 用當天收盤記錄</span></div>
   {% set top = 10 / chart.height * 100 %}
   {% set dots = [] %}{% for row in forward.series %}{% set _ = dots.append({'d': row.date, 'c': row.counted if row.counted is defined else none, 'v': row.value, 'b': row.benchmark, 'p': row.contributed}) %}{% endfor %}
-  {% call frame([(top, money(chart.peak)), ((100 + top) / 2, money((chart.peak + chart.floor) / 2)), (100, money(chart.floor))], chart.first, chart.last, dots, {'c': '已實現', 'v': '含帳面', 'b': '0050', 'p': '投入'}) %}
+  {% call frame([(top, money(chart.peak)), ((100 + top) / 2, money((chart.peak + chart.floor) / 2)), (100, money(chart.floor))], chart.first, chart.last, dots, {'c': '前向計分', 'v': '含帳面', 'b': '0050', 'p': '投入'}) %}
   <svg class="rule-chart" viewBox="0 0 {{ chart.width }} {{ chart.height }}" preserveAspectRatio="none" role="img" aria-label="前向觀察資產走勢">
     <polyline class="line-put" points="{{ chart.put_in }}"/>
     <polyline class="line-bench" points="{{ chart.benchmark }}"/>
@@ -103,7 +108,7 @@
     {% if chart.counted %}<polyline class="line-kept" points="{{ chart.counted }}"/>{% endif %}
   </svg>
   {% endcall %}
-  <div class="legend">{% if chart.counted %}<span><i style="background:var(--accent)"></i>已實現：賺的只算賣掉的、賠的都算（最後 {{ '{:,.0f}'.format(chart.counted_last) }} 元）</span><span><i class="i-paper"></i>含帳面獲利（不算；最後 {{ '{:,.0f}'.format(chart.value_last) }} 元）</span>{% else %}<span><i style="background:var(--accent)"></i>這個規則</span>{% endif %}<span><i style="background:var(--warn)"></i>同樣的錢買 0050</span><span><i style="background:var(--muted)"></i>累計投入</span><span>縱軸是元，不從 0 起（看得出差距）；滑鼠或手指移到圖上看那一天的數字</span></div>
+  <div class="legend">{% if chart.counted %}<span><i style="background:var(--accent)"></i>前向計分：賺的只算賣掉的、賠的都算（最後 {{ '{:,.0f}'.format(chart.counted_last) }} 元）</span><span><i class="i-paper"></i>含帳面獲利（不算；最後 {{ '{:,.0f}'.format(chart.value_last) }} 元）</span>{% else %}<span><i style="background:var(--accent)"></i>這個規則</span>{% endif %}<span><i style="background:var(--warn)"></i>同樣的錢買 0050</span><span><i style="background:var(--muted)"></i>累計投入</span><span>縱軸是元，不從 0 起（看得出差距）；滑鼠或手指移到圖上看那一天的數字</span></div>
 </section>
 {% endif %}
 
@@ -111,7 +116,7 @@
   <div class="card__head"><h2>目前持股 <span class="badge">{{ forward.holdings|length }} 檔</span></h2><span class="muted small">{{ latest.date }} 收盤</span></div>
   {% if forward.holdings %}
   <div class="table-wrap table-wrap--stack">
-    <table class="table--stack">
+    <table class="table--stack table--ledger">
       <thead><tr><th>股票</th><th class="num">股數</th><th class="num">平均買價</th><th class="num">成本</th><th class="num">收盤</th><th class="num">市值</th><th class="num">帳面賺賠</th><th class="num">佔帳戶</th></tr></thead>
       <tbody>
       {% for row in forward.holdings %}
@@ -139,7 +144,7 @@
   {% set results = forward.results %}
   {% if results %}
   {% set got = forward.kept %}
-  <p class="small" style="margin:0 0 10px">已賣出 {{ results.sells }} 筆：賺 {{ results.wins }} 筆、賠 {{ results.losses }} 筆，合計 <strong class="{{ 'up' if results.realized >= 0 else 'down' }}">{{ '{:+,.0f}'.format(results.realized) }}</strong> 元（已扣手續費和稅）。{% if got %}還拿著的 {{ results.positions|length }} 檔：正在賠的照算 <strong class="down">{{ '{:+,.0f}'.format(got.held_loss) }}</strong> 元（今天賣掉、扣費稅後低於成本的部分）；帳面賺的 {{ '{:,.0f}'.format(got.paper) }} 元還沒拿到，<b>不算</b>。實際結果 <strong class="{{ 'up' if got.gain >= 0 else 'down' }}">{{ '{:+,.0f}'.format(got.gain) }}</strong> 元（含股利）。{% endif %}</p>
+  <p class="small" style="margin:0 0 10px">已賣出 {{ results.sells }} 筆：賺 {{ results.wins }} 筆、賠 {{ results.losses }} 筆，合計 <strong class="{{ 'up' if results.realized >= 0 else 'down' }}">{{ '{:+,.0f}'.format(results.realized) }}</strong> 元（已扣手續費和稅）。{% if got %}還拿著的 {{ results.positions|length }} 檔：正在賠的照算 <strong class="down">{{ '{:+,.0f}'.format(got.held_loss) }}</strong> 元（今天賣掉、扣費稅後低於成本的部分）；帳面賺的 {{ '{:,.0f}'.format(got.paper) }} 元還沒拿到，<b>不算</b>。前向計分 <strong class="{{ 'up' if got.gain >= 0 else 'down' }}">{{ '{:+,.0f}'.format(got.gain) }}</strong> 元（含股利）。{% endif %}</p>
   {% endif %}
   {% if trades_chart %}
   {% set tc = trades_chart %}
@@ -152,13 +157,13 @@
     <circle class="paper-dot" cx="{{ trades_chart.paper_x }}" cy="{{ trades_chart.paper_y }}" r="4"/>
   </svg>
   {% endcall %}
-  <div class="legend"><span><i class="swatch-gain"></i>這筆賺</span><span><i class="swatch-loss"></i>這筆賠</span><span><i style="background:var(--accent)"></i>賣出累計 {{ '{:+,.0f}'.format(trades_chart.realized) }}</span><span><i class="swatch-paper"></i>{{ '加上股利與還拿著的虧損＝實際結果' if forward.kept else '加上還拿著的帳面' }} {{ '{:+,.0f}'.format(trades_chart.final) }}</span><span>{{ trades_chart.sales }} 筆賣出，由左到右照日期；縱軸是元；滑鼠停在柱子上看那一筆</span></div>
+  <div class="legend"><span><i class="swatch-gain"></i>這筆賺</span><span><i class="swatch-loss"></i>這筆賠</span><span><i style="background:var(--accent)"></i>賣出累計 {{ '{:+,.0f}'.format(trades_chart.realized) }}</span><span><i class="swatch-paper"></i>{{ '加上股利與還拿著的虧損＝前向計分' if forward.kept else '加上還拿著的帳面' }} {{ '{:+,.0f}'.format(trades_chart.final) }}</span><span>{{ trades_chart.sales }} 筆賣出，由左到右照日期；縱軸是元；滑鼠停在柱子上看那一筆</span></div>
   {% endif %}
   {% if forward.trades %}
   {# 2026-10-28 (使用者：每一筆交易的紀錄都要顯示買入的價格跟賣出的價格，我怎麼驗證你買賣的正確性) #}
   <p class="small muted" style="margin:0 0 8px">每一筆都列買進價與賣出價：賣出那筆的買進價是賣掉的那些股數當初的平均買進價（不含手續費；賺賠已扣手續費與稅）；買進那筆的賣出價是之後全部賣掉的那天的價格。對照「當天開盤／收盤」驗證——<b>這個策略的成交方式：{{ execution }}</b>，再取到升降單位（買進往上、賣出往下），不超出漲跌停（<a href="/project/trading">交易需知</a>第 5 節）。</p>
   <div class="table-wrap table-wrap--stack">
-    <table class="table--stack">
+    <table class="table--stack table--ledger">
       <thead><tr><th>日期</th><th>操作</th><th>股票</th><th class="num">股數</th><th class="num">買進價</th><th class="num">賣出價</th><th class="num">當天開盤<br>／收盤</th><th class="num">金額</th><th class="num">手續費＋稅</th><th class="num">賺賠</th></tr></thead>
       <tbody>
       {% for trade in forward.trades %}

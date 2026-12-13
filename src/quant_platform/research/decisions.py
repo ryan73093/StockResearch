@@ -165,6 +165,8 @@ class DecisionStore:
         current = self._read()
         taken = {name: current.pop(name) for name in list(current) if name in names}
         if taken:
+            from quant_platform.research.evidence import preserve
+            preserve(self.path.parent, "removed", taken)
             partial = self.path.with_suffix(".partial")
             partial.write_text(json.dumps(current, ensure_ascii=False), encoding="utf-8")
             files.replace(partial, self.path, wait=300.0)
@@ -191,8 +193,10 @@ class DecisionStore:
             self._save()
 
     def _save(self) -> None:
+        from quant_platform.research.evidence import preserve
         current = self._read()
         dropped = self._dropped()
+        changes = {}
         for name, entry in self._kept.items():
             # 2026-10-22 (194 accounts out of step): decisions read before the account was dropped and started again
             # are the old ones — a process that read them earlier must not write them back over the new
@@ -201,7 +205,10 @@ class DecisionStore:
             old = current.get(name)
             if old and old["through"] > entry["through"]:
                 continue
+            if old != entry:
+                changes[name] = {"before": old, "after": entry}
             current[name] = entry
+        preserve(self.path.parent, "decisions", changes)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         partial = self.path.with_suffix(".partial")
         partial.write_text(json.dumps(current, ensure_ascii=False), encoding="utf-8")

@@ -559,6 +559,20 @@ def round_view_of(research_dir: Path) -> dict[str, object] | None:
     return round_summary(research_dir / "trials.jsonl", "development", latest_stats(research_dir / "stats", "development"))
 
 
+def adoption_view(research_dir: Path):
+    from quant_platform.research.adoption import report
+    from quant_platform.research.numbers import first_dates
+    from quant_platform.research.pool import pool_view
+    from quant_platform.research.progress import t0_list
+
+    tracker = StockForwardTracker(research_dir)
+    chained = ready("chained", research_dir, lambda: tracker.chained(datetime.now(TAIPEI).date()))
+    pool = ready("pool:seed", research_dir, lambda: pool_view(research_dir, basis="seed"))["daily"]
+    summary = {r["rule_hash"]: r for r in ready("forward", research_dir, tracker.summary) if not r.get("stopped")}
+    listed = t0_list(chained, pool, summary, first_dates(research_dir), research_dir)
+    return report(research_dir, listed, pool, summary)
+
+
 def ready_views(research_dir: Path) -> dict[str, object]:
     """name -> how to compute it: what the warm-up keeps ready."""
     from quant_platform.research.pool import pool_view
@@ -573,6 +587,7 @@ def ready_views(research_dir: Path) -> dict[str, object]:
             "distribution": lambda: _distribution_view(research_dir),
             "settings": lambda: _settings_view(research_dir),       # after the pool view: its specs are still read
             "downside": lambda: downside_table(research_dir), "forward": lambda: StockForwardTracker(research_dir).summary(),
+            "adoption": lambda: adoption_view(research_dir),
             "status": lambda: research_status(research_dir), "scale": lambda: search_scale(research_dir),
             "ranking": lambda: trial_ranking(research_dir / "trials.jsonl", "development"),
             "round": lambda: round_view_of(research_dir), "basis_counts": lambda: basis_counts(research_dir),
@@ -1859,8 +1874,12 @@ def create_v2_blueprint(dependencies) -> Blueprint:
         from quant_platform.research import approvals
 
         listed = t0_list(chained, pool["daily"], summary, first_dates(research_dir), research_dir)
+        from quant_platform.research.adoption import account
+        for row in listed["rows"]:
+            row["account"] = account(summary.get(row["spec_hash"], {}))
+        adoption = ready("adoption", research_dir, lambda: None)
         return window_or_page(render_template(
-            "v2/research_t0_list.html", t=listed, approved=approvals.standing(research_dir, listed),
+            "v2/research_t0_list.html", t=listed, adoption=adoption, approved=approvals.standing(research_dir, listed),
             approved_now=set(approvals.current(research_dir))),
             "判定清單：現在兩種算法都不輸 0050 的規則")
 

@@ -1,3 +1,29 @@
+{% macro cash_result(a) %}
+{% if a %}本期 {{ a.since }} 至 {{ a.date }}，投入 {{ '{:,.0f}'.format(a.contributed) }} 元。
+<b>模擬賣出 {{ a.sales }} 筆，扣買賣費稅後 {{ '{:+,.0f}'.format(a.realized) }} 元</b>。
+{% if a.income is not none %}股利與退還股款認列 {{ '{:+,.0f}'.format(a.income) }} 元。{% endif %}
+持股虧損 {{ '{:+,.0f}'.format(a.held_loss) }} 元，未賣獲利 {{ '{:,.0f}'.format(a.paper) }} 元不計。
+前向計分 {{ '{:+,.0f}'.format(a.score) }} 元，比 0050 {{ '{:+,.0f}'.format(a.ahead) }} 元。
+假設全賣 {{ '{:+,.0f}'.format(a.liquidated) }} 元。共 {{ a.sessions }} 天，其中 {{ a.late }} 天非當日記錄。
+{% if a.residual is not none and a.residual|abs > 1 %}另有帳務差額 {{ '{:+,.2f}'.format(a.residual) }} 元，待核對。{% endif %}
+{% else %}缺少本期帳戶。{% endif %}
+{% endmacro %}
+<section class="dash-how">
+<p class="small"><b>成交能力仍待驗證。</b>2026 年 11 月 2 日至 12 月 11 日，用同日盤後零股行情核對，嚴格在限價內且市場成交量足夠的委託，#9789 有 98／114 筆，#8038 有 104／143 筆，#12805 有 117／169 筆。前兩案原訂次日開收盤交易，盤後只作對照。符合量價也不保證成交。</p>
+<h3>第一版採用判定 · {% if adoption and adoption.end == t.end %}{{ adoption.status }}{% else %}暫不採用{% endif %}</h3>
+{% if adoption and adoption.end == t.end and adoption.entries %}
+<p>截至 {{ adoption.end }}，研究首選 #9789。{{ adoption.reason }}。下一交易日 {{ adoption.next }} 再核對。</p>
+{% if adoption.earliest and adoption.earliest > adoption.end %}<p class="small">若中間沒有中斷，首選最早在 {{ adoption.earliest }} 累積足夠當日紀錄。換引擎、缺資料或補做會重新計算連續天數。送審另看本期賣出淨利為正、前向計分不輸 0050 及仍是 T0。</p>{% endif %}
+{% for item in adoption.entries %}
+<details class="small"{% if loop.first %} open{% endif %}>
+<summary>#{{ item.number or '待查' }}{% if item.dynamic %}（本月選定的綜合第一名）{% endif %} · {{ item.status }} · 事前紀錄 {{ item.verified }}／{{ adoption.needed }} 天</summary>
+<p>{{ item.reason }}。{{ cash_result(item.account) }}</p>
+{% if item.key %}<a href="/research/forward/{{ item.key }}">核對當天委託與逐筆成交</a>{% endif %}
+</details>
+{% endfor %}
+{% else %}<p>{{ adoption.reason if adoption and adoption.reason else '等待背景核對當期帳戶' }}</p>{% endif %}
+<p class="small">只有賣出成交才計入賣出損益。前向計分另扣未賣虧損，股利可能已除息尚未入帳。下方串接的是不同月份帳戶的報酬，不能當成單一帳戶賣出拿到的錢。研究判定不會變更核准或下單。</p>
+</section>
 {# 2026-11-19 (使用者：我現在根本不知道到底可不可以上線): the rules T0 would be judged on today (research/progress.py
    t0_list) — both moneys, the beta, the reconciliation, the kind and the day first registered. #}
 <p class="small" style="margin:0 0 8px">前向紀錄 {{ t.sessions }}／{{ t.needed }} 個交易日{% if t.start %}（{{ t.start }}～{{ t.end }}）{% endif %}，同期 0050 {% if t.benchmark is not none %}{{ '{:+.1%}'.format(t.benchmark) }}{% endif %}。一直留在每月名單上的 {{ '{:,}'.format(t.rules) }} 個規則裡，下面 {{ '{:,}'.format(t.rows|length) }} 個到今天兩種算法都不輸 0050。{% if t.sessions < t.needed %}滿 {{ t.needed }} 個交易日那天還不輸、對帳正常的才是 T0，再由你核准；現在還不是。{% else %}已滿 {{ t.needed }} 個交易日：{% if t.t0 is defined %}其中 <b>{{ '{:,}'.format(t.t0) }}</b> 個是 T0（名稱後面標「T0」）{% else %}對帳正常的是 T0{% endif %}，等你核准。T0 不等於可以上線：要你在這一頁核准才算；平台不會自己下單。{% endif %}</p>
@@ -19,7 +45,7 @@
   <form method="post" action="/research/t0-list/{{ item.rule_hash }}/revoke" class="small" style="margin:0 0 6px">
     <a href="/research/forward/{{ item.rule_hash }}" title="{{ item.name }}">{{ rule_no(item.rule_hash) }} {{ item.name|short }}</a>
     {% if item.live %}<span class="badge badge--ok">可以上線</span>{% else %}<span class="badge badge--bad">核准過，但{{ item.why }}</span>{% endif %}
-    <span class="muted">核准於 <span class="nowrap">{{ item.at[:10] }} {{ item.at[11:16] }}</span>{% if item.then.excess is not none %}，那時比 0050：已拿到 {{ '{:+.1f}'.format(item.then.excess * 100) }} 點、都賣掉 {{ '{:+.1f}'.format(item.then.sold_excess * 100) }} 點{% endif %}{% if item.now %}；今天 {{ '{:+.1f}'.format(item.now.excess * 100) }} 點、{{ '{:+.1f}'.format(item.now.sold_excess * 100) }} 點{% endif %}{% if item.note %}；你寫的：{{ item.note }}{% endif %}</span>
+    <span class="muted">核准於 <span class="nowrap">{{ item.at[:10] }} {{ item.at[11:16] }}</span>{% if item.then.excess is not none %}，那時比 0050：前向計分 {{ '{:+.1f}'.format(item.then.excess * 100) }} 點、都賣掉 {{ '{:+.1f}'.format(item.then.sold_excess * 100) }} 點{% endif %}{% if item.now %}；今天 {{ '{:+.1f}'.format(item.now.excess * 100) }} 點、{{ '{:+.1f}'.format(item.now.sold_excess * 100) }} 點{% endif %}{% if item.note %}；你寫的：{{ item.note }}{% endif %}</span>
     <label class="nowrap"><input type="checkbox" name="confirm" value="yes" required> 我看過這個規則的數字</label>
     <button class="btn" type="submit">撤銷核准</button>
   </form>
@@ -28,13 +54,14 @@
 {% macro rule_row(row) %}
       <tr><td data-primary><a href="/research/forward/{{ row.spec_hash }}" title="{{ row.name }}">{{ rule_no(row.spec_hash) }} {{ row.name|short }}</a>{% if row.tier.startswith('T0') and '候選' not in row.tier %} <span class="badge badge--ok">T0</span>{% endif %}{% if '高風險' in row.tier %} <span class="badge badge--bad">高風險</span>{% endif %}{% if not row.reconciled %} <span class="badge badge--bad" title="每天的持股與現金要能由前一天加當天的交易算出來；有問題的不能是 T0">對帳有 {{ row.problems }} 個問題</span>{% endif %}</td>
         <td data-label="類別">{{ row.family }}</td>
-        <td class="num up" data-label="比 0050（已拿到）">{{ '{:+.1f}'.format(row.excess * 100) }} 點</td>
+        <td class="num up" data-label="比 0050（前向計分）">{{ '{:+.1f}'.format(row.excess * 100) }} 點</td>
         <td class="num up" data-label="比 0050（都賣掉）">{{ '{:+.1f}'.format(row.sold_excess * 100) }} 點</td>
         <td class="num" data-label="連動">{% if row.beta is not none %}{{ '{:.2f}'.format(row.beta) }} 倍{% else %}—{% endif %}</td>
         <td class="num" data-label="回測連動">{% if row.months and row.months.beta is defined and row.months.beta is not none %}{{ '{:.2f}'.format(row.months.beta) }} 倍{% else %}—{% endif %}</td>
         <td class="num" data-label="回測：0050 漲的月">{% if row.months %}{{ '{:+.1f}'.format(row.months.up * 100) }}%<span class="muted">（{{ '{:+.1f}'.format(row.months.up_bench * 100) }}%）</span>{% else %}—{% endif %}</td>
         <td class="num" data-label="回測：0050 跌的月">{% if row.months %}{{ '{:+.1f}'.format(row.months.down * 100) }}%<span class="muted">（{{ '{:+.1f}'.format(row.months.down_bench * 100) }}%）</span>{% else %}—{% endif %}</td>
         <td data-label="第一次登錄">{{ (row.first[5:7]|int ~ '/' ~ row.first[8:10]|int) if row.first else '—' }}</td></tr>
+      {% if row.account %}<tr class="row-note row-note--keep"><td colspan="9"><details><summary>本期賣出 {{ row.account.sales }} 筆，淨損益 {{ '{:+,.0f}'.format(row.account.realized) }} 元</summary>{{ cash_result(row.account) }}</details></td></tr>{% endif %}
       {% if row.settings %}<tr class="row-note row-note--keep"><td colspan="9">{{ row.settings }}</td></tr>
 {% endif %}
       {% if row.other_days %}<tr class="row-note row-note--keep"><td colspan="9">換一天決策：{% if row.other_days.days_ahead <= 2 %}<span class="badge badge--bad">只有 {{ row.other_days.days_ahead }} 天不輸</span>{% else %}五天裡 {{ row.other_days.days_ahead }} 天不輸 0050{% endif %}（9/1 起，<span class="nowrap">{{ row.other_days.at }}</span> 量）。回測 2020-10 起每投入 1 元比 0050 多賺：星期一決策 {{ '{:+.2f}'.format(row.other_days.monday) }} 元、五天平均 {{ '{:+.2f}'.format(row.other_days.mean) }} 元。</td></tr>
@@ -50,8 +77,8 @@
 {% endmacro %}
 {% set first_rows = 30 %}
 <div class="table-wrap table-wrap--stack">
-  <table class="table--stack">
-    <thead><tr><th>規則</th><th>類別</th><th class="num" title="已拿到的錢：賺的只算賣掉的、賠的都算；0050 當天賣掉">比 0050（已拿到）</th><th class="num" title="規則的持股和 0050 當天都賣掉、扣費稅">比 0050（都賣掉）</th><th class="num" title="這段期間 0050 每漲跌 1%，這個規則平均跟著動幾 %">連動</th><th class="num" title="前向紀錄開始以前最近 60 個月，回測裡 0050 每漲跌 1% 這個規則跟著動幾 %；紀錄開始前就算得出來。11/19 量過：這個數字最低的五分之一有 22.7% 撐住，最高的兩個五分之一幾乎 0%">回測連動</th><th class="num" title="回測 2020-10 起：0050 上漲的月份，這個規則平均一個月賺多少（括號是 0050）。看 0050 反彈時它跟不跟得上；是回測，只當參考">回測：0050 漲的月</th><th class="num" title="回測 2020-10 起：0050 下跌的月份，這個規則平均一個月（括號是 0050）">回測：0050 跌的月</th><th title="這個規則第一次登錄試驗的日期">登錄日</th></tr></thead>
+  <table class="table--stack table--ledger">
+    <thead><tr><th>規則</th><th>類別</th><th class="num" title="前向計分：賺的只算賣掉的、賠的都算；0050 當天賣掉">比 0050（前向計分）</th><th class="num" title="規則的持股和 0050 當天都賣掉、扣費稅">比 0050（都賣掉）</th><th class="num" title="這段期間 0050 每漲跌 1%，這個規則平均跟著動幾 %">連動</th><th class="num" title="前向紀錄開始以前最近 60 個月，回測裡 0050 每漲跌 1% 這個規則跟著動幾 %；紀錄開始前就算得出來。11/19 量過：這個數字最低的五分之一有 22.7% 撐住，最高的兩個五分之一幾乎 0%">回測連動</th><th class="num" title="回測 2020-10 起：0050 上漲的月份，這個規則平均一個月賺多少（括號是 0050）。看 0050 反彈時它跟不跟得上；是回測，只當參考">回測：0050 漲的月</th><th class="num" title="回測 2020-10 起：0050 下跌的月份，這個規則平均一個月（括號是 0050）">回測：0050 跌的月</th><th title="這個規則第一次登錄試驗的日期">登錄日</th></tr></thead>
     <tbody>
     {% for row in t.rows[:first_rows] %}{{ rule_row(row) }}
     {% else %}<tr><td colspan="9">現在沒有規則兩種算法都不輸 0050。</td></tr>
@@ -62,8 +89,8 @@
 {% if t.rows|length > first_rows %}
 <details class="dash-how"><summary>其餘 {{ t.rows|length - first_rows }} 個（照同樣的順序）</summary>
 <div class="table-wrap table-wrap--stack">
-  <table class="table--stack">
-    <thead><tr><th>規則</th><th>類別</th><th class="num" title="已拿到的錢：賺的只算賣掉的、賠的都算；0050 當天賣掉">比 0050（已拿到）</th><th class="num" title="規則的持股和 0050 當天都賣掉、扣費稅">比 0050（都賣掉）</th><th class="num" title="這段期間 0050 每漲跌 1%，這個規則平均跟著動幾 %">連動</th><th class="num" title="前向紀錄開始以前最近 60 個月，回測裡 0050 每漲跌 1% 這個規則跟著動幾 %；紀錄開始前就算得出來。11/19 量過：這個數字最低的五分之一有 22.7% 撐住，最高的兩個五分之一幾乎 0%">回測連動</th><th class="num" title="回測 2020-10 起：0050 上漲的月份，這個規則平均一個月賺多少（括號是 0050）。看 0050 反彈時它跟不跟得上；是回測，只當參考">回測：0050 漲的月</th><th class="num" title="回測 2020-10 起：0050 下跌的月份，這個規則平均一個月（括號是 0050）">回測：0050 跌的月</th><th title="這個規則第一次登錄試驗的日期">登錄日</th></tr></thead>
+  <table class="table--stack table--ledger">
+    <thead><tr><th>規則</th><th>類別</th><th class="num" title="前向計分：賺的只算賣掉的、賠的都算；0050 當天賣掉">比 0050（前向計分）</th><th class="num" title="規則的持股和 0050 當天都賣掉、扣費稅">比 0050（都賣掉）</th><th class="num" title="這段期間 0050 每漲跌 1%，這個規則平均跟著動幾 %">連動</th><th class="num" title="前向紀錄開始以前最近 60 個月，回測裡 0050 每漲跌 1% 這個規則跟著動幾 %；紀錄開始前就算得出來。11/19 量過：這個數字最低的五分之一有 22.7% 撐住，最高的兩個五分之一幾乎 0%">回測連動</th><th class="num" title="回測 2020-10 起：0050 上漲的月份，這個規則平均一個月賺多少（括號是 0050）。看 0050 反彈時它跟不跟得上；是回測，只當參考">回測：0050 漲的月</th><th class="num" title="回測 2020-10 起：0050 下跌的月份，這個規則平均一個月（括號是 0050）">回測：0050 跌的月</th><th title="這個規則第一次登錄試驗的日期">登錄日</th></tr></thead>
     <tbody>
     {% for row in t.rows[first_rows:] %}{{ rule_row(row) }}
     {% endfor %}
