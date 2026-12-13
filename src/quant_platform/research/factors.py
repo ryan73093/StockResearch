@@ -268,6 +268,19 @@ def recent_verdict(periods: dict[str, dict[str, object]]) -> str:
     return "弱"
 
 
+def known(names: list[str] | None, labels: dict[str, str]) -> list[str]:
+    """The factors to measure: all the named ones (2026-12-13: an unknown name used to be dropped without a word, and
+    a step that measured nothing of what it was asked ended as done), or every labelled one."""
+    if not names:
+        from quant_platform.research import daily
+
+        return list(daily.FACTOR_LABELS)
+    missing = [name for name in names if name not in labels]
+    if missing:
+        raise ValueError(f"強弱分析不認得這些因子（要先加進 factors.run_recent 的清單）：{', '.join(missing)}")
+    return list(names)
+
+
 def run_recent(history: str | Path, out_dir: str | Path, job=None, names: list[str] | None = None) -> Path:
     """Every factor of the daily engine, ranked every week from 2015-06, against the next 20 sessions. 2026-10-21:
     ``names`` — only those (a new family), written over the latest full report's other factors."""
@@ -285,8 +298,8 @@ def run_recent(history: str | Path, out_dir: str | Path, job=None, names: list[s
     labels = {**daily.FACTOR_LABELS, **daily.EARNINGS_FACTORS,       # 2026-10-28: the earnings family by name
               **daily.BETA_FACTORS, **daily.BEHAVIOR_FACTORS, **daily.FLOW_FACTORS,          # 2026-11-20: the beta and literature ones
               **daily.BALANCE_FACTORS, **daily.CASH_FACTORS, **daily.ORDER_FACTORS, **daily.REVERSED_FACTORS, **daily.US_FACTORS,
-              **daily.SMC_FACTORS, **daily.SMC_V2}                      # 2026-11-22, 11-25
-    factors = [name for name in (names or daily.FACTOR_LABELS) if name in labels]
+              **daily.SMC_FACTORS, **daily.SMC_V2, **daily.LLM_FACTORS}  # 2026-11-22, 11-25, 12-13
+    factors = known(names, labels)
     sessions = fp.sessions
     positions = [index for index, day in enumerate(sessions)
                  if daily.RECENT_START <= day <= daily.RECENT_END and index + HORIZON < len(sessions)][::STEP]

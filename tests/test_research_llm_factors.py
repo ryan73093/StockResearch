@@ -142,3 +142,15 @@ def test_a_stock_without_a_listed_price_yet_does_not_move_the_others_places(tmp_
         for symbol in ("1101.TW", "1102.TW", "1103.TW"):
             a, b = with_it.matrix(name)[with_it.row[symbol], at], without.matrix(name)[without.row[symbol], at]
             assert (np.isnan(a) and np.isnan(b)) or abs(a - b) < 1e-9, (name, symbol)
+
+
+def test_the_strength_analysis_measures_every_named_factor_or_refuses():
+    import pytest
+
+    from quant_platform.research.factors import known
+
+    labels = {"a": "甲", "llm_gap_hold_20": "跳空守住"}
+    assert known(["llm_gap_hold_20", "a"], labels) == ["llm_gap_hold_20", "a"]
+    with pytest.raises(ValueError, match="llm_x"):
+        known(["a", "llm_x"], labels)
+    assert known(None, labels) == list(daily.FACTOR_LABELS)
