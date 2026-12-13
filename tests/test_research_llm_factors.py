@@ -83,13 +83,13 @@ def chip_tables(root: Path) -> None:
     (root / "chips").mkdir(parents=True)
     rows, flows, margins = [], [], []
     for n, day in enumerate(DAYS):
-        for code in ("1101", "1102", "1103"):
+        for code in ("1101", "1102", "1103", "1104"):          # 1104: chip rows long before it has a listed price
             rows.append({"date": day, "code": code, "ForeignInvestmentSharesRatio": {"1101": 0.01 * n ** 2 / 100,
-                         "1102": 0.01 * n, "1103": 5.0}[code], "NumberOfSharesIssued": 1e8})
-            sign = {"1101": 1, "1102": -1, "1103": 1 if n % 2 else -1}[code]
+                         "1102": 0.01 * n, "1103": 5.0, "1104": 1.0}[code], "NumberOfSharesIssued": 1e8})
+            sign = {"1101": 1, "1102": -1, "1103": 1 if n % 2 else -1, "1104": 1}[code]
             flows.append({"date": day, "code": code, "foreign_net": 1000.0 * sign, "trust_net": 500.0 * sign})
             margins.append({"date": day, "code": code, "MarginPurchaseTodayBalance": {"1101": 1000.0 - n,
-                            "1102": 1000.0 + n, "1103": 1000.0}[code]})
+                            "1102": 1000.0 + n, "1103": 1000.0, "1104": 5000.0 - 10 * n}[code]})
     pd.DataFrame(rows).to_parquet(root / "chips" / "TaiwanStockShareholding.parquet")
     pd.DataFrame(flows).to_parquet(root / "chips" / "TaiwanStockInstitutionalInvestorsBuySell.parquet")
     pd.DataFrame(margins).to_parquet(root / "chips" / "TaiwanStockMarginPurchaseShortSale.parquet")
@@ -127,3 +127,18 @@ def test_the_language_models_factors_are_rule_factors_held_out_of_the_searches_u
     root = Path(__file__).resolve().parents[1] / "scripts"
     for name in ("research-pipeline.ps1", "start-research.ps1"):
         assert '"llmfactors"' in (root / name).read_text(encoding="utf-8-sig")
+
+
+def test_a_stock_without_a_listed_price_yet_does_not_move_the_others_places(tmp_path):
+    """The truncation check drops a stock with no price by the cut; its chip rows must not have counted before."""
+    chip_tables(tmp_path)
+    closes, opens, traded = series()
+    late = {**closes, "1104.TW": {day: 50.0 for day in DAYS[-10:]}}
+    with_it = panel(late, {**opens, "1104.TW": {day: 50.0 for day in DAYS[-10:]}},
+                    {**traded, "1104.TW": {day: 2e7 for day in DAYS[-10:]}}, chips_root=tmp_path)
+    without = panel(closes, opens, traded, chips_root=tmp_path)
+    at = len(DAYS) - 30
+    for name in ("llm_retail_exit_20", "llm_quiet_accum_60", "llm_volume_high_250"):
+        for symbol in ("1101.TW", "1102.TW", "1103.TW"):
+            a, b = with_it.matrix(name)[with_it.row[symbol], at], without.matrix(name)[without.row[symbol], at]
+            assert (np.isnan(a) and np.isnan(b)) or abs(a - b) < 1e-9, (name, symbol)

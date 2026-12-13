@@ -42,6 +42,13 @@ def _rank(frame: pd.DataFrame) -> pd.DataFrame:
     return frame.rank(axis=1, pct=True)
 
 
+def _rank_sum(first: pd.DataFrame, second: pd.DataFrame) -> pd.DataFrame:
+    """The two percentiles added, each ranked among the stocks that have BOTH values that session (a stock with a
+    margin balance but no listed price yet - one moving from the TPEx later - must not move the others' places)."""
+    both = first.notna() & second.notna()
+    return _rank(first.where(both)) + _rank(second.where(both))
+
+
 def compute(fp, factor: str) -> np.ndarray:
     """sessions × symbols for one of LLM_FACTORS on a ``daily.FactorPanel``."""
     p = fp._prices                                                     # sessions × symbols, dividend-adjusted, filled
@@ -80,7 +87,7 @@ def compute(fp, factor: str) -> np.ndarray:
     if factor == "llm_volume_high_250":
         near_high = p / p.rolling(250, min_periods=200).max()
         surge = traded.rolling(20, min_periods=15).mean() / traded.rolling(120, min_periods=80).mean()
-        return (_rank(near_high) + _rank(surge.where(np.isfinite(surge)))).to_numpy()
+        return _rank_sum(near_high, surge.where(np.isfinite(surge))).to_numpy()
     if factor == "llm_down_market_hold_60":
         if fp.market is None:
             return np.full(count, np.nan)
@@ -101,7 +108,7 @@ def compute(fp, factor: str) -> np.ndarray:
         balance = chips._daily("TaiwanStockMarginPurchaseShortSale", "MarginPurchaseTodayBalance").to_numpy(dtype=float)
         balance = pd.DataFrame(balance, index=p.index)
         growth = balance / balance.shift(20).where(balance.shift(20) > 0) - 1
-        return (_rank(p / p.shift(20) - 1) + _rank(-growth)).to_numpy()
+        return _rank_sum(p / p.shift(20) - 1, -growth).to_numpy()
     foreign = pd.DataFrame(chips._flow("foreign_net", 1).to_numpy(dtype=float), index=p.index)   # the session before's
     trust = pd.DataFrame(chips._flow("trust_net", 1).to_numpy(dtype=float), index=p.index)
     if factor == "llm_inst_agree_20":
@@ -119,4 +126,4 @@ def compute(fp, factor: str) -> np.ndarray:
     issued = pd.DataFrame(issued, index=p.index)
     flow = (foreign + trust).rolling(60, min_periods=60).sum() / issued.where(issued > 0)
     moved = (p / p.shift(60) - 1).abs()
-    return (_rank(flow) - _rank(moved.where(flow.notna()))).to_numpy()
+    return (_rank_sum(flow, -moved) - 1).to_numpy()            # the flow's place minus the move's place
