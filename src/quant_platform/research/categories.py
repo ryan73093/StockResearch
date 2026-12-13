@@ -14,10 +14,11 @@ FAMILY_FACTORS = {
     "趨勢動能": ("trend_200", "momentum_12_1", "momentum_6", "momentum_3", "high_52w", "breakout_55",
                  "ma_cross_20_60", "macd_hist", "rsi_14", "kd_k", "bollinger_b", "fip_12", "imom_12", "resid_mom_12",
                  "high_52w_count_60", "range_position_60", "industry_mom_6", "industry_mom_1", "cgo_250", "beta_resid_mom_12",
-                 "momentum_1m", "momentum_1w", "industry_leader_5", "signed_volume_120", "hot_momentum_20"),
-    "反轉": ("reversal_1", "reversal_5d", "overnight_reversal_12", "industry_laggard_5", "pair_gap_20"),
+                 "momentum_1m", "momentum_1w", "industry_leader_5", "signed_volume_120", "hot_momentum_20",
+                 "llm_intraday_20", "llm_volume_high_250", "llm_gap_hold_20"),          # 2026-12-13
+    "反轉": ("reversal_1", "reversal_5d", "overnight_reversal_12", "industry_laggard_5", "pair_gap_20", "llm_overnight_rev_20"),
     "低波動": ("low_volatility_60", "low_volatility_250", "low_max_return", "low_ivol_60", "low_beta_250", "low_down_beta_250",
-              "low_iskew_250", "high_iskew_250", "high_vol_60", "high_max_20", "high_ivol_60"),
+              "low_iskew_250", "high_iskew_250", "high_vol_60", "high_max_20", "high_ivol_60", "llm_down_market_hold_60"),
     "價值殖利率": ("dividend_yield", "earnings_yield", "book_to_price"),
     "籌碼": ("foreign_holding", "foreign_holding_change", "foreign_buy_20", "trust_buy_20", "margin_growth_20",
              "short_margin_ratio", "dealer_buy_20", "dealer_hedge_20", "trust_quarter_end",
@@ -25,6 +26,8 @@ FAMILY_FACTORS = {
              "low_sbl_short", "sbl_cover_20", "low_day_trade_20", "low_lending_fee_60", "low_lending_20",
              "lending_fee_not_rising", "low_attention_20", "low_disposition_60", "short_cover_ahead", "high_day_trade_20",
              "trust_streak_10", "foreign_streak_10", "disposition_late",        # 2026-12-11
+             "llm_inst_agree_20", "llm_inst_dip_buy_20", "llm_quiet_accum_60", "llm_retail_exit_20",
+             "llm_foreign_accel_20",                                            # 2026-12-13
              # 2026-10-21: the depository's holder brackets and the paid FinMind tables
              "big_holder_pct", "big_holder_up_4w", "holders_down_4w", "retail_down_4w", "margin_safe", "margin_in_profit",
              "low_pledge_loan_20", "block_premium_20", "block_volume_20", "broker_concentration_5",
@@ -34,7 +37,8 @@ FAMILY_FACTORS = {
     "營收財報": ("revenue_yoy", "revenue_yoy_3m", "revenue_accel", "roe_ttm", "gross_margin", "operating_margin_change", "eps_growth", "eps_surprise", "eps_accel", "eps_streak",
                  "low_debt", "low_asset_growth", "gp_assets", "low_accruals", "cash_profit",
                  "low_net_financing", "fscore", "low_inventory_build", "low_receivable_build", "orders_up"),
-    "成交量規模": ("liquidity", "volume_surge", "market_cap", "low_pv_corr_20", "illiquidity_60"),
+    "成交量規模": ("liquidity", "volume_surge", "market_cap", "low_pv_corr_20", "illiquidity_60",
+                 "llm_turnover_steady_60", "llm_industry_flow_20"),
     "美股連動": ("us_sox_beta",),          # 2026-11-21
     # 2026-11-22 (使用者：SMC加到策略研究裡): Smart Money Concepts, read from the candles' highs and lows
     "價格行為 SMC": ("smc_break_up_20", "smc_choch_up_20", "smc_ob_retest_10", "smc_fvg_retest_10", "smc_sweep_low_10",

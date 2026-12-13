@@ -502,6 +502,8 @@ ROLLING_VOTE_FACTORS = {"rolling_consensus": "滾動共識票數（每月底照�
 RULE_FACTORS.update(ROLLING_VOTE_FACTORS)
 RULE_FACTORS.update(REVERSED_FACTORS)          # 2026-11-21
 RULE_FACTORS.update(FLOW_FACTORS)              # 2026-12-11
+from quant_platform.research.llm_factors import LLM_FACTORS  # noqa: E402 - 2026-12-13
+RULE_FACTORS.update(LLM_FACTORS)               # 2026-12-13: written by a language model
 from quant_platform.research.us_factors import US_FACTORS, US_FEATURES  # noqa: E402 - 2026-11-21: read from the US side
 
 RULE_FACTORS.update(US_FACTORS)
@@ -1111,6 +1113,10 @@ class FactorPanel:
             return self._raw_v2(factor)
         if factor in FLOW_FACTORS:              # 2026-12-11
             return self._flow_factor(factor)
+        if factor in LLM_FACTORS:               # 2026-12-13
+            from quant_platform.research.llm_factors import compute as llm_factor
+
+            return llm_factor(self, factor)
         if factor in BEHAVIOR_FACTORS:          # 2026-11-20: the five from the literature
             return self._behavior(factor)
         if factor in BETA_FACTORS:              # 2026-11-19: low beta ranks high

@@ -62,6 +62,10 @@ LEFT_OUT = ("ml_deep2_again", "ml_deep2_seeds",        # 2026-11-28: dl-2.1.0 re
             "cgo_250", "beta_resid_mom_12", "illiquidity_60", "pair_gap_20", "low_iskew_250", "short_cover_ahead",
             # 2026-12-11: the five found on the web wait for their strength analysis
             "signed_volume_120", "hot_momentum_20", "trust_streak_10", "foreign_streak_10", "disposition_late",
+            # 2026-12-13: the language model's twelve wait for their strength analysis
+            "llm_intraday_20", "llm_overnight_rev_20", "llm_inst_agree_20", "llm_inst_dip_buy_20", "llm_quiet_accum_60",
+            "llm_retail_exit_20", "llm_turnover_steady_60", "llm_industry_flow_20", "llm_foreign_accel_20",
+            "llm_volume_high_250", "llm_down_market_hold_60", "llm_gap_hold_20",
             "revenue_yoy", "revenue_yoy_3m", "revenue_accel", "market_cap", "dl_risk", "dl_risk2", "low_insider_sell_60",
             "buyback_60", "pledge_heavy", "low_pledge",     # 2026-10-20: the pledges wait for their event study
             # 2026-10-21: the holder brackets and the paid FinMind tables waited for their strength analysis; 10-22 the
@@ -109,6 +113,12 @@ SHORT = {
     "us_sox_beta": "費半連動高",
     "signed_volume_120": "量帶方向", "hot_momentum_20": "高週轉強勢", "trust_streak_10": "投信連買",
     "foreign_streak_10": "外資連買", "disposition_late": "處置後半段",
+    "llm_intraday_20": "模型提：盤中漲", "llm_overnight_rev_20": "模型提：隔夜跳空少",
+    "llm_inst_agree_20": "模型提：外資投信同買", "llm_inst_dip_buy_20": "模型提：跌日法人承接",
+    "llm_quiet_accum_60": "模型提：安靜吸籌", "llm_retail_exit_20": "模型提：漲而融資減",
+    "llm_turnover_steady_60": "模型提：成交穩定", "llm_industry_flow_20": "模型提：同業資金移入",
+    "llm_foreign_accel_20": "模型提：外資加碼加速", "llm_volume_high_250": "模型提：帶量近高點",
+    "llm_down_market_hold_60": "模型提：大盤跌撐得住", "llm_gap_hold_20": "模型提：跳空守住",
     "smc_break_up_20": "SMC 結構突破", "smc_choch_up_20": "SMC 空翻多", "smc_ob_retest_10": "SMC 回測訂單塊",
     "smc_fvg_retest_10": "SMC 回測缺口", "smc_sweep_low_10": "SMC 掃低回收", "smc_discount": "SMC 折價區",
     "smc_setup_10": "SMC 完整進場",
