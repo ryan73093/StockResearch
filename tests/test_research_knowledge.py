@@ -164,13 +164,20 @@ def test_every_finished_experiment_needs_its_result_written(tmp_path):
     (root / "scripts" / "research-pipeline.ps1").write_text(
         'switch ($Name) {\n    "kb" {\n        Invoke-Step "1-rules" @("-m", "quant_platform.research", "daily", "--name", "kb")\n    }\n'
         '    "lost" {\n        Invoke-Step "1-scan" @("-m", "quant_platform.research", "scan-large")\n    }\n'
-        '    "download" {\n        Invoke-Step "1" @("-m", "quant_platform.research.history", "finmind")\n    }\n}\n', encoding="utf-8")
-    assert set(knowledge.experiment_pipelines((root / "scripts" / "research-pipeline.ps1").read_text(encoding="utf-8"))) == {"kb", "lost"}
+        '    "download" {\n        Invoke-Step "1" @("-m", "quant_platform.research.history", "finmind")\n    }\n'
+        '    "again" {\n        Invoke-Step "1-scan" @("-m", "quant_platform.research", "scan-again")\n'
+        '        Invoke-Step "2-select" @("-m", "quant_platform.research", "rolling", "--step", "select")\n    }\n'
+        '    "monthly" {\n        Invoke-Step "1-select" @("-m", "quant_platform.research", "rolling")\n'
+        '        Invoke-Step "2-forward" @("-m", "quant_platform.research", "forward")\n    }\n}\n', encoding="utf-8")
+    # 2026-12-13: a command added after the check was written is research too; the monthly upkeep is not
+    assert set(knowledge.experiment_pipelines((root / "scripts" / "research-pipeline.ps1").read_text(encoding="utf-8"))) == {
+        "kb", "lost", "again"}
     (research / "pipelines").mkdir()
-    for name, finished in (("kb", "2026-10-22T10:00:00"), ("lost", "2026-10-22T11:00:00"), ("download", "2026-10-22T11:00:00")):
+    for name, finished in (("kb", "2026-10-22T10:00:00"), ("lost", "2026-10-22T11:00:00"), ("download", "2026-10-22T11:00:00"),
+                           ("again", "2026-12-13T05:58:00"), ("monthly", "2026-12-01T01:00:00")):
         (research / "pipelines" / f"{name}.json").write_text(json.dumps({"name": name, "status": "done", "finished_at": finished}),
                                                             encoding="utf-8")
-    assert knowledge.unrecorded(root, research) == ["lost"]
+    assert knowledge.unrecorded(root, research) == ["again", "lost"]
 
 
 def test_the_knowledge_page_answers_and_lists_the_failures(tmp_path):

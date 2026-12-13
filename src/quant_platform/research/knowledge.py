@@ -688,9 +688,11 @@ EXAMPLES = ("停損有沒有效？", "月營收的策略可不可行？", "強�
 
 
 # 2026-10-22: a research run whose result nobody wrote down is a failure lost — the daily check lists them
-EXPERIMENT_COMMANDS = frozenset({"daily", "scan", "scan-large", "blend-scan", "robustness", "market-signals", "factors",
-                                 "intraday", "open-feasibility", "limits-check", "limits-overrides", "window-weight",
-                                 "hypotheses", "deep2-diagnose", "exit2", "meta-label"})
+# 2026-12-13: every command but the platform's upkeep is an experiment — the list of experiments written on 10/22
+# missed the ones added later (scan-again, scan-five, the RL and model flows); the AI researcher's rounds are
+# trials in the knowledge base
+UPKEEP_COMMANDS = frozenset({"rolling", "stats", "forward", "forward-board", "forward-audit", "trade-audit", "knowledge",
+                             "issues", "stocks", "live-flow", "forward-minutes", "forward-forced", "researcher"})
 RECORDED_FROM = "2026-10-22"          # the rule's day: earlier runs are in the knowledge base through their trials
 
 
@@ -699,7 +701,7 @@ def experiment_pipelines(script: str) -> dict[str, list[str]]:
     output = {}
     for name, block in re.findall(r'^ {4}"([\w-]+)" \{(.*?)^ {4}\}', script, flags=re.M | re.S):
         commands = re.findall(r'"quant_platform\.research", "([\w-]+)"', block)
-        if any(command in EXPERIMENT_COMMANDS for command in commands):
+        if any(command not in UPKEEP_COMMANDS for command in commands):
             output[name] = commands
     return output
 
