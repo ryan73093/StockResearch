@@ -42,7 +42,7 @@ def bars_of(path: Path) -> dict[str, float] | None:
         upto = [row for row in bars if str(row["minute"]) <= stamp]
         return float(upto[-1]["close"]) if upto else float(bars[0]["close"])
 
-    # 2026-10-28: the intraday odd-lot market first matches at 09:10 — the earliest an odd-lot order can fill; RL v7
+    # RL v7 retains the fixed 09:10 decision even after the 2026-12-07 opening change. It
     # adds 09:30 (the first half hour known) and 13:00 (the last half hour ahead)
     found = {"open": float(bars[0]["open"]), "minute": float(bars[0]["close"]), "close": float(bars[-1]["close"]),
              "ten": last_by("09:10:59"), "half": last_by("09:30:59"), "thirteen": last_by("13:00:59")}
@@ -77,7 +77,7 @@ def table(fp, base: str | Path) -> pd.DataFrame:
 
 def gains(frame: pd.DataFrame, at: str = "minute") -> pd.DataFrame:
     """Each stock-day's gain against the close: as a sale (price / close - 1) and as a buy (close / price - 1), at the
-    open auction and at ``at`` (the first minute; "ten": 09:10, the odd lots' first match, with the move since the open
+    open auction and at ``at`` (the first minute; "ten": 09:10, a fixed time, with the move since the open
     as one more state)."""
     out = frame.copy()
     if at == "ten":
@@ -119,8 +119,7 @@ BUY_FEATURES = FEATURES + ("first_half", "since_open_13")
 
 
 def multi(frame: pd.DataFrame, first_test: int = FIRST_TEST) -> pd.DataFrame:
-    """2026-10-28 (research_method §7「RL 第七版」): odd lots. A sale decided at 09:10 (the odd lots' first match: what
-    「開盤賣」 gets them) — sell then, at 13:00 or at the close: a value model per later time (its gain over 09:10)
+    """2026-10-28 (research_method §7「RL 第七版」): odd lots. A sale decided at 09:10 (fixed for comparability) — sell then, at 13:00 or at the close: a value model per later time (its gain over 09:10)
     learned from the years before, the best predicted taken (09:10 when neither is positive). A buy decided at 13:00,
     knowing the first half hour and the morning — buy then or at the close (the rules' way)."""
     from sklearn.ensemble import HistGradientBoostingRegressor

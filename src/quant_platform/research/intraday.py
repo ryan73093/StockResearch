@@ -289,18 +289,28 @@ ACCOUNTS = (300_000, 3_000_000, 30_000_000, 67_500_000)
 HOLDINGS = (10, 20)
 
 
-def opening(rows: list[dict]) -> dict[str, float] | None:
-    """2026-10-22 (開盤賣做不做得到): the opening auction's price and money (the 09:00 bar; volume in lots), the first
-    odd-lot match's price (intraday odd lots match from 09:10: the 09:10 bar's close, else the last bar before it), the
-    day's money (bars' volume × typical price) and the close."""
+def odd_open(day: date) -> str:
+    """Listed intraday odd lots, TWSE timetable in docs/trading_rules.md §2."""
+    if day < date(2020, 10, 26):
+        raise ValueError("尚未開放盤中零股")
+    return "09:00" if day >= date(2026, 12, 7) else "09:10"
+
+
+def opening(rows: list[dict], session: date | None = None) -> dict[str, float] | None:
+    """Regular-market bars only. Use the historical first-match time as a proxy.
+    Undated legacy samples refer to the original 09:10 study.
+    """
     bars = sorted((row for row in rows if str(row.get("minute", "")) < "14:00:00"), key=lambda row: row["minute"])
     if not bars or bars[0]["minute"] != "09:00:00":
         return None
     first = bars[0]
-    upto = [row for row in bars if row["minute"] <= "09:10:00"]
+    when = odd_open(session) if session else "09:10"
+    proxy = next((row for row in bars if row["minute"] == when + ":00"), None)
+    if not proxy or float(proxy["volume"]) <= 0:
+        return None
     day = sum(float(row["volume"]) * 1000 * (float(row["high"]) + float(row["low"]) + float(row["close"])) / 3 for row in bars)
     return {"open": float(first["open"]), "auction": float(first["volume"]) * 1000 * float(first["open"]),
-            "odd_first": float(upto[-1]["close"]), "day": day, "close": float(bars[-1]["close"])}
+            "odd_first": float(proxy["open" if when == "09:00" else "close"]), "day": day, "close": float(bars[-1]["close"])}
 
 
 def feasibility(base: str | Path, research: str | Path, job=None) -> Path:
@@ -316,7 +326,7 @@ def feasibility(base: str | Path, research: str | Path, job=None) -> Path:
     for row in chosen:
         target = path_for(base, row["code"], date.fromisoformat(row["filled"]))
         if target.is_file():
-            point = opening(json.loads(gzip.decompress(target.read_bytes()).decode("utf-8")))
+            point = opening(json.loads(gzip.decompress(target.read_bytes()).decode("utf-8")), date.fromisoformat(row["filled"]))
             if point and point["close"] > 0 and point["auction"] > 0 and point["day"] > 0:
                 found.append(point)
 

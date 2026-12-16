@@ -481,7 +481,7 @@ def main() -> int:
     parser.add_argument("--only-new", action="store_true",
                         help="rolling --step select：只評這個月還沒評過的規則，加進原本的名單（2026-10-18：組合帳戶）")
     parser.add_argument("--online", action="store_true", help="rl-concentration：第二版（每週線上更新、扣下跌風險）")
-    parser.add_argument("--odd-lot", action="store_true", help="rl-execution：用 09:10（盤中零股第一次撮合）的價格")
+    parser.add_argument("--odd-lot", action="store_true", help="rl-execution：用固定 09:10 整股分 K 近似零股價格")
     parser.add_argument("--multi", action="store_true", help="rl-execution：第七版，零股在 09:10、13:00 或收盤成交")
     parser.add_argument("--since", help="forward-minutes：從哪一天的前向買單開始抓分 K（預設最近 7 天）")
     parser.add_argument("--forward-test", action="store_true",
@@ -1554,7 +1554,7 @@ def main() -> int:
         from quant_platform.research import intraday
         from quant_platform.research.jobs import JobLog
 
-        with JobLog(RESEARCH).start("開盤賣做不做得到（零股 09:10 才撮合、開盤集合競價的量）",
+        with JobLog(RESEARCH).start("開盤賣做不做得到（依當日首次零股撮合時間取整股分 K 近似、開盤集合競價的量）",
                                     "python -m quant_platform.research " + " ".join(sys.argv[1:])) as job:
             path = intraday.feasibility(Path(args.base), RESEARCH, job)
         report = json.loads(path.read_text(encoding="utf-8"))

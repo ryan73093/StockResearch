@@ -162,7 +162,7 @@ def audit_all(root, tracker, tracked):
     return accounts
 
 
-def audit_prices(root, accounts, tracked, costs):
+def audit_prices(root, accounts, tracked, costs, executions=None, source=None):
     history = root / "history"
     client = OfficialHistoryClient(history / "raw", retries=1)
     tables, frames = {}, {}
@@ -171,17 +171,22 @@ def audit_prices(root, accounts, tracked, costs):
     reports = []
     for key, days in accounts.items():
         mode = execution_mode(tracked[key])
+        modes = (executions or {}).get(key)
+        if modes is not None and len(modes) != sum(len(d["trades_today"]) for d in days):
+            raise ValueError("逐筆時段與帳戶長度不同")
         lines = []
         for d in days:
             day = date.fromisoformat(d["date"])
             trades = d["trades_today"]
             demand = Counter()
-            for trade in trades:
-                demand[trade["code"], trade["side"]] += round(trade["shares"]) % 1000
-            for trade in trades:
+            timing = modes[len(lines):len(lines) + len(trades)] if modes is not None else [mode] * len(trades)
+            for trade, at in zip(trades, timing, strict=True):
+                if at == "same":
+                    demand[trade["code"], trade["side"]] += round(trade["shares"]) % 1000
+            for trade, at in zip(trades, timing, strict=True):
                 code, side = trade["code"], trade["side"]
                 info = None
-                if mode == "same" and round(trade["shares"]) % 1000:
+                if at == "same" and round(trade["shares"]) % 1000:
                     if day not in tables:
                         tables[day] = {}
                         try:
@@ -200,8 +205,8 @@ def audit_prices(root, accounts, tracked, costs):
                         quote = frame.loc[(day, code)]
                         if pd.notna(quote.previous) and pd.notna(quote.close):
                             info = judge(side, trade["shares"], float(quote.close), float(quote.previous), tables[day][code])
-                result = price_gap(trade, day, mode, info, demand[code, side], costs)
-                lines.append(dict(date=d["date"], fingerprint=d["data_fingerprint"], trade=trade, **result))
+                result = price_gap(trade, day, at, info, demand[code, side], costs)
+                lines.append(dict(date=d["date"], fingerprint=d["data_fingerprint"], execution=at, trade=trade, **result))
         counts = Counter(x["reason"] for x in lines)
         totals.update(counts)
         amounts = defaultdict(float)
@@ -210,11 +215,11 @@ def audit_prices(root, accounts, tracked, costs):
         net = round(sum(x["net"] for x in lines if x["net"] is not None), 2) if counts["可比"] else None
         if len(lines) != days[-1]["trades_total"]:
             raise ValueError(f"#{ids[key]} 逐筆數量不符")
-        reports.append(dict(number=ids[key], rule=key, end=days[-1]["date"], mode=mode, counts=counts,
+        reports.append(dict(number=ids[key], rule=key, end=days[-1]["date"], mode=mode, counts=counts, source=source,
                             amounts={k: round(v, 2) for k, v in amounts.items()}, net=net, lines=lines))
         if ids[key] in FIXED:
             print(ids[key], mode, dict(counts), "可比部分扣費稅價差", net, flush=True)
-    preserve(root / "adoption" / "v1", "price-gap", reports)
+    preserve(root / "adoption" / "v1", "price-gap-replay" if executions else "price-gap", reports)
     print("全名單逐筆", len(reports), dict(totals), flush=True)
 
 
