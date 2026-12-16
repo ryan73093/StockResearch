@@ -37,6 +37,8 @@ $healthScript = @{
     healthyears = "profit"; healthpairs = "control"; healththirds = "control"
     healthcontrol = "control"; healthstudy = "study"; healthrecheck = "control"
     healthrisk = "risk"; healthmethods = "methods"; healthstress = "stress"; healthwatch = "watch"
+    healthcross = "cross"; healthdrivers = "drivers"; healthspread = "spread"; healthselection = "selection"
+    healthversions = "versions"; healthrobust = "robust"
 }[$Name]
 $stepPattern = if ($healthScript) { '(^|\s)scripts/health-' + $healthScript + '\.py(\s|$)' }
 if ($stepPattern -and !$pipelines.Count -and $record.name -eq $Name -and $record.status -eq "stopped" -and

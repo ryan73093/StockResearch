@@ -61,6 +61,7 @@ flowchart TB
       T0N -.-> HEALTH["策略健檢 scripts/adoption-check.py<br/>帳戶逐筆核對，health-control.py 重播與抽樣，health-study.py 拆時段與持股交集，版本只追加"]
       HEALTH -.-> ATTR["health-profit.py 拆清算與賣出貢獻，health-pool.py 重播當月候選<br/>health-bias.py 同步重抽，health-search.py 對照事前排名與隔日原檔"]
       ATTR -.-> RISKTEST["health-methods.py 核對排名與快篩，health-risk.py 比較持股重疊與同跌<br/>health-stress.py 逐日核對與現金效果，health-watch.py 留存首批正數候選"]
+      RISKTEST -.-> CROSSMONTH["health-cross.py 與 health-versions.py 核對月帳戶版本，health-drivers.py 拆市場與產業<br/>health-spread.py 和 health-selection.py 比較次月，health-robust.py 核對不重複配對"]
       LAB["持續研究：強化學習、學習出場、SMC、<br/>AI 代理人實驗室 agent_lab"] -.-> REG
     end
 
