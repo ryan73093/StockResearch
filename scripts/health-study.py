@@ -119,7 +119,7 @@ def replay_modes(source, books):
     """Only accept execution labels from the exact ledger checked by the control run."""
     for path in sorted((DEST / "evidence").glob("controls*/*.json.gz"), reverse=True):
         report = json.loads(gzip.decompress(path.read_bytes()))
-        if report["source"] != source:
+        if report.get("source") != source:
             continue
         modes = {r["rule"]: r["executions"] for r in report["rows"] if "executions" in r}
         if modes:

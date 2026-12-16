@@ -176,8 +176,22 @@ def prepare(store, name, rule, end, peers):
     return rule, fixed["days"], weights, exposure, schedule
 
 
-def replay(data, costs, start, end, parts, rng=None, pairs=False):
+def merged_cash(data, costs, end, books):
+    # Match BlendAccount.run and the stored forward record's precision before charging fees.
+    units = Counter()
+    cash = 0.0
+    for balance, positions in books:
+        units.update(positions)
+        cash += balance
+    holdings = [dict(code=s.split(".")[0], units=round(n, 6), close=data.last_close(s, end) or 0)
+                for s, n in units.items()]
+    record = dict(cash=round(cash, 2), holdings=holdings, contributed=0, benchmark_value=0)
+    return stock_forward.sell_all(record, costs)["cash_back"]
+
+
+def replay(data, costs, start, end, parts, rng=None, pairs=False, split=None):
     runs, ledger = [], []
+    books = []
     total = missing = 0
     differences = np.zeros(3)
     for plan, (rule, ranks, weights, exposure, schedule) in parts:
@@ -190,14 +204,20 @@ def replay(data, costs, start, end, parts, rng=None, pairs=False):
             total += slots
             differences += delta
         logs = [] if rng is None else None
-        runs.append(daily.simulate_daily(data, rule, costs, start, end, ranks, plan, ledger=logs,
+        snapshots = {}
+        runs.append(daily.simulate_daily(data, rule, costs, start, end, ranks, plan, ledger=logs, snapshots=snapshots,
                                          weights=weights or None, exposure=exposure or None))
+        books.append(snapshots[runs[-1].days[-1]])
         for t in logs or []:
             if t["side"] in ("BUY", "SELL"):
                 ledger.append((t["day"].isoformat(), t["symbol"].split(".")[0], t["side"],
                                round(t["shares"], 6), t["price"], t["fee"], t["tax"], rule.execution))
     ledger.sort(key=lambda t: t[0])
-    return blend.combine("control", runs), ledger, missing, total, differences
+    run = blend.combine("control", runs)
+    if split is not None:
+        split.append(round(run.sold_value, 2))
+    run.sold_value = merged_cash(data, costs, run.days[-1], books)
+    return run, ledger, missing, total, differences
 
 
 def evaluate(book, data, costs, store, peers):
@@ -211,7 +231,10 @@ def evaluate(book, data, costs, store, peers):
                  for i, s in enumerate(mix.sleeves)]
     else:
         parts = [(plan, prepare(store, name, daily.DailyRule.model_validate(item["rule"]), end, peers))]
-    original, ledger, *_ = replay(data, costs, start, end, parts)
+    split = []
+    original, ledger, *_ = replay(data, costs, start, end, parts, split=split)
+    if abs(original.sold_value - stock_forward.sell_all(days[-1], costs)["cash_back"]) > .01:
+        raise ValueError("原帳戶清算額不同")
     expected = [(d["date"], t["code"], t["side"], t["shares"], t["price"], t["fee"], t["tax"])
                 for d in days for t in d["trades_today"]]
     if [t[:-1] for t in ledger] != expected:
@@ -224,7 +247,7 @@ def evaluate(book, data, costs, store, peers):
     missing = total = 0
     delta = np.zeros(3)
     for _ in range(DRAWS):
-        result = replay(data, costs, start, end, parts, rng, peers.pairs)
+        result = replay(data, costs, start, end, parts, rng, peers.pairs, split)
         if result is None:
             continue
         run, _, lost, slots, diff = result
@@ -236,6 +259,7 @@ def evaluate(book, data, costs, store, peers):
         delta += diff
     slots = Counter(study["slot"](t[-1], t[2], date.fromisoformat(t[0])) for t in ledger if round(t[3]) % 1000)
     stats = dict(timing=slots, executions=[t[-1] for t in ledger],
+                 split=dict(actual=split[0], samples=split[1:]), liquidation="merged",
                  samples=samples, missing=missing, total=total, actual=round(original.sold_value, 2),
                  contributed=days[-1]["contributed"], gaps=(delta / (total - missing)).tolist() if total > missing else None)
     if len(samples) < DRAWS or total == missing:

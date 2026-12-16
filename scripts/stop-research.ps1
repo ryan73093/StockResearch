@@ -30,13 +30,33 @@ $tree = New-Object System.Collections.ArrayList
 $foreign = New-Object System.Collections.ArrayList
 $queue = New-Object System.Collections.Queue
 foreach ($pipeline in $pipelines) { [void]$tree.Add($pipeline); $queue.Enqueue($pipeline) }
+# Older stops could leave the venv launcher alive. Recover only the exact recorded
+# script under this checkout, born during the stopped run and with its parent gone.
+$healthScript = @{
+    healthpool = "pool"; healthsearch = "search"; healthbias = "bias"; healthprofit = "profit"
+    healthyears = "profit"; healthpairs = "control"; healththirds = "control"
+    healthcontrol = "control"; healthstudy = "study"; healthrecheck = "control"
+}[$Name]
+$stepPattern = if ($healthScript) { '(^|\s)scripts/health-' + $healthScript + '\.py(\s|$)' }
+if ($stepPattern -and !$pipelines.Count -and $record.name -eq $Name -and $record.status -eq "stopped" -and
+    $record.started_at -and $record.finished_at -and !($all | Where-Object { $_.ProcessId -eq $record.pid })) {
+    foreach ($child in $byParent[[int]$record.pid]) {
+        if ($child.Name -eq "python.exe" -and $child.ExecutablePath -eq (Join-Path $root ".venv\Scripts\python.exe") -and
+            $child.CreationDate -ge [datetime]$record.started_at -and $child.CreationDate -le [datetime]$record.finished_at -and
+            $child.CommandLine -match $stepPattern) {
+            [void]$tree.Add($child)
+            $queue.Enqueue($child)
+        }
+    }
+}
 while ($queue.Count -gt 0) {
     $parent = $queue.Dequeue()
     if (-not $byParent.ContainsKey([int]$parent.ProcessId)) { continue }
     foreach ($child in $byParent[[int]$parent.ProcessId]) {
         if ($child.CreationDate -lt $parent.CreationDate) { continue }           # an older process: a reused PID
         $ours = ($child.Name -eq "conhost.exe") -or
-            ($child.Name -eq "python.exe" -and $child.CommandLine -match "quant_platform|multiprocessing\.spawn")
+            ($child.Name -eq "python.exe" -and ($child.CommandLine -match "quant_platform|multiprocessing\.spawn" -or
+                ($stepPattern -and $child.CommandLine -match $stepPattern)))
         if (-not $ours) { [void]$foreign.Add($child); continue }
         [void]$tree.Add($child)
         $queue.Enqueue($child)
