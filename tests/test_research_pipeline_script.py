@@ -119,3 +119,22 @@ def test_a_step_waits_only_for_a_training_that_has_just_begun():
     assert "(Test-DeepTraining) -or (Test-GpuSearch)" in deep
     assert "(Test-DeepTrainingStarting) -or -not (Request-Memory" in other and "(Test-DeepTraining)" not in other
     assert "$_.CreationDate -gt $since" in text and "$DeepGrowthMinutes = 15" in text
+
+
+def test_disk_rechecked_after_waiting_for_memory(tmp_path):
+    output = _helpers(tmp_path, r"""
+$DiskGB = 30
+$script:ReservationFolder = $PSScriptRoot
+$script:samples = [System.Collections.Queue]::new()
+foreach ($v in @(51,29,31,49)) { $script:samples.Enqueue($v) }
+function Get-PSDrive($Name) { @{Free=$script:samples.Dequeue()*1GB} }
+function Wait-ForSimulationSlot($a) {}
+function Wait-ForMemory($a) { Write-Output 'reserve' }
+function Wait-While($why, $condition, $interval) { if (& $condition) { throw 'unexpected' } }
+function Write-Note($msg) {}
+Wait-ForStepResources @("test")
+Get-DiskState 29.99 30
+Get-DiskState 30 30
+Get-DiskState 50 30
+""")
+    assert output.split() == ["reserve", "reserve", "wait", "warn", "ok"]
