@@ -156,3 +156,55 @@ def test_november_cutoff_is_taipei_time():
     assert cutoff("2026-11-30T15:59:59+00:00")
     assert not cutoff("2026-11-30T16:00:00+00:00")
     assert not cutoff(None)
+
+
+def test_price_gap_only_for_comparable_odd_lots():
+    import runpy
+    from pathlib import Path
+    from quant_platform.research.costs import CostModel
+
+    script = runpy.run_path(str(Path(__file__).parents[1] / "scripts/adoption-check.py"))
+    calc = script["price_gap"]
+    costs = CostModel(fee_rate=0)
+    day = date(2026, 12, 16)
+    buy = dict(shares=1100, price=100, side="BUY")
+    sell = dict(buy, side="SELL")
+    info = dict(price=99, outcome="filled", limit=101, auction_shares=100)
+    assert calc(buy, day, "same", info, 100, costs)["net"] == 100
+    assert calc(sell, day, "same", dict(info, price=101, limit=99), 100, costs)["net"] == 100
+    assert calc(sell, day, "same", dict(info, limit=98), 100, costs)["net"] == -99
+    assert calc(buy, day, "same", info, 101, costs)["net"] is None
+    for mode in ("split", "open", "next", "mixed"):
+        assert calc(buy, day, mode, info, 100, costs)["net"] is None
+    for outcome in ("at_limit", "not_filled", "no_trade"):
+        assert calc(buy, day, "same", dict(info, outcome=outcome), 100, costs)["net"] is None
+    assert calc(buy, day, "same", None, 100, costs)["net"] is None
+    assert calc(dict(buy, shares=1000), day, "same", info, 0, costs)["net"] is None
+    assert script["execution_mode"](dict(kind="blend", rule={"sleeves": [
+        {"rule": {}}, {"rule": {"execution": "split"}}]})) == "mixed"
+
+
+def test_ledger_groups_contributions_and_incomplete_month(tmp_path):
+    import runpy
+    from pathlib import Path
+    from quant_platform.research import model_deep2
+
+    script = runpy.run_path(str(Path(__file__).parents[1] / "scripts/adoption-check.py"))
+    sales = [dict(code="A", pnl=12, date="2026-11-30"), dict(code="A", pnl=-4, date="2026-12-01")]
+    assert script["breakdown"](sales, 8) == {"stocks": {"A": 8}, "months": {"2026-11": 12, "2026-12": -4}}
+    with pytest.raises(ValueError):
+        script["breakdown"](sales, 9)
+    trade = dict(code="A", side="BUY", price=55, shares=3, fee=1, tax=0)
+    day = dict(date="2026-11-30", trades_today=[trade])
+    digest = script["sequence"]([day])
+    assert digest == script["sequence"]([dict(day, name="B")])
+    assert digest != script["sequence"]([dict(day, trades_today=[dict(trade, fee=2)])])
+    assert digest != script["sequence"]([day, dict(date="2026-12-01", trades_today=[])])
+    folder = tmp_path / "models" / "dl-2.0.0" / "monthly"
+    folder.mkdir(parents=True)
+    for seed in model_deep2.seeds_of("dl-2.0.0"):
+        (folder / f"2026-10-31-{seed}.pt").touch()
+    args = tmp_path, {"ml_deep2"}, date(2026, 10, 31)
+    assert script["missing_deep"](*args) == {"dl-2.0.0": ["2026-10-31.npz"]}
+    (folder / "2026-10-31.npz").touch()
+    assert not script["missing_deep"](*args)
