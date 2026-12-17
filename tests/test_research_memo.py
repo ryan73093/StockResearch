@@ -122,8 +122,10 @@ def test_the_summary_reads_the_records_once_and_the_final_validation_whenever_th
     assert list(first[0]).index("final") == list(first[0]).index("replay_mismatches") + 1               # where it always was
 
     parsed = []
-    real = stock_forward._lines
-    monkeypatch.setattr(stock_forward, "_lines", lambda path: parsed.append(path.name) or real(path))
+    # Summary now reads the log through its per-account byte index.
+    real = StockForwardTracker._accounts
+    monkeypatch.setattr(StockForwardTracker, "_accounts",
+                        lambda tracker, items: parsed.append(tracker.log_path.name) or real(tracker, items))
     _another_process()
     assert StockForwardTracker(tmp_path, experiments=False).summary() == first and parsed == []
     finals["A"] = {"passed": False, "trial_id": 8}                           # a batch wrote the register: the final

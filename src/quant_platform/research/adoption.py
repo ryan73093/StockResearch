@@ -38,15 +38,40 @@ def decision(rows):
         return "暫不採用", "沒有可核對的候選帳戶"
     if any(not r.get("account") or not r["eligible"] for r in rows):
         return "暫不採用", "首選未通過當期判定或缺少帳戶"
+    warnings = []
     for r in rows:
         a = r["account"]
         if not a["sales"]:
-            return "暫不採用", "本期沒有賣出成交"
+            warnings.append("本期沒有賣出成交，未賣獲利不計")
+        elif a["realized"] <= 0:
+            warnings.append("本期賣出扣費稅後尚未獲利")
         if a["ahead"] < 0:
-            return "暫不採用", "本期前向計分落後 0050"
-        if a["realized"] <= 0:
-            return "暫不採用", "本期賣出扣費稅後尚未獲利"
-    return "建議送審", "符合本版研究條件，仍須人工核准"
+            warnings.append("本期前向計分落後 0050")
+    return "建議送審", "，".join(warnings) or "符合 T0，仍須人工核准"
+
+
+def recommend(result):
+    """Use the original combined ranking, including when reading pre-correction archives."""
+    reviewed = result.get("reviewed", [])
+    if not reviewed:
+        return result
+    choices = []
+    show = {e["key"] for e in result["entries"]}
+    for entry in reviewed:
+        entry["status"], entry["reason"] = decision([entry])
+        if entry["status"] == "建議送審" and len(choices) < 3:
+            choices.append(entry)
+            show.add(entry["key"])
+    visible = {r["key"]: r for r in reviewed}
+    for e in result["entries"]:
+        if e["key"] not in visible:
+            e["status"], e["reason"] = decision([e])
+            visible[e["key"]] = e
+    result["entries"] = [e for k, e in visible.items() if k in show]
+    result["status"] = "建議送審" if choices else "暫不採用"
+    labels = ("首選", "第一備選", "第二備選")
+    result["reason"] = "、".join(f"{label} #{e['number']}" for label, e in zip(labels, choices)) or "帳戶待核對"
+    return result
 
 
 def save_once(path, payload):
@@ -122,25 +147,15 @@ def report(research, listed, pool, summary, now=None):
         count = verified(folder, key, calendar, date.fromisoformat(end), a["engine"]) if a and key in selected else None
         entry = {"key": key, "number": ids.get(key), "account": a, "dynamic": key == choice["best"],
                  "eligible": key in eligible and key not in revised, "verified": count}
-        entry["status"], entry["reason"] = decision([entry])
         entries.append(entry)
     # The entire T0 list already passed the session gate. New archive coverage is informational only.
     reviewed = entries[:len(ranked)]
-    recommended = [r for r in reviewed if r["status"] == "建議送審"]
     positive = sum(bool(r["account"] and r["account"]["realized"] > 0) for r in reviewed)
-    if recommended:
-        status, reason = "建議送審", f"按綜合分數，符合研究建議的首選為 #{recommended[0]['number']}"
-    else:
-        status = "不採用"
-        reason = ("本期沒有任何 T0 的賣出淨損益為正" if not positive
-                  else "賣出淨利為正的規則，本期計分落後基準或帳戶待核對")
-    show = {best, *choice["fixed"], choice["best"]}
-    if recommended:
-        show.add(recommended[0]["key"])
-    result = {"status": status, "reason": reason, "entries": [e for e in entries if e["key"] in show],
+    show = {best, *choice["fixed"], choice["best"], lookup.get(7290)}
+    result = recommend({"entries": [e for e in entries if e["key"] in show],
               "reviewed": reviewed, "positive": positive, "end": end, "choice": choice,
               "needed": FORWARD_SESSIONS, "next": str(following),
-              "count": len(eligible), "leader": ids.get(best)}
+              "count": len(eligible), "leader": ids.get(best)})
     original = save_once(folder / "assessments" / f"{end}.json", result)
     if result != original:
         from hashlib import sha256

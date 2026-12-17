@@ -69,8 +69,10 @@ def test_no_profit_credit_for_paper_or_income():
     a = adoption.account(row)
     assert (a["realized"], a["residual"], a["liquidated"]) == (0, 0, 390)
     entry = dict(account=a, eligible=True, verified=100)
-    assert adoption.decision([entry]) == ("暫不採用", "本期沒有賣出成交")
-    a.update(sales=1, realized=-1)
+    assert adoption.decision([entry]) == ("建議送審", "本期沒有賣出成交，未賣獲利不計")
+    a.update(sales=1, realized=-1, ahead=-100)
+    assert adoption.decision([entry])[0] == "建議送審"
+    entry["eligible"] = False
     assert adoption.decision([entry])[0] == "暫不採用"
 
 
@@ -145,7 +147,7 @@ def test_entire_list_can_win_without_fixed_comparators(tmp_path, monkeypatch):
                for k, v in (("a", -1), ("b", 2))}
     out = adoption.report(tmp_path, listed, rows, summary, datetime(2026,12,13,17))
     assert out["leader"] == 12 and out["positive"] == 1
-    assert out["status"] == "建議送審" and "#13" in out["reason"]
+    assert out["status"] == "建議送審" and "首選 #12" in out["reason"] and "備選 #13" in out["reason"]
     assert len(out["reviewed"]) == 2
 
 
@@ -208,3 +210,19 @@ def test_ledger_groups_contributions_and_incomplete_month(tmp_path):
     assert script["missing_deep"](*args) == {"dl-2.0.0": ["2026-10-31.npz"]}
     (folder / "2026-10-31.npz").touch()
     assert not script["missing_deep"](*args)
+
+
+def test_rerank_first_snapshot_preserves_exclusions_and_has_two_alternates():
+    rows = [
+        dict(key=str(i), number=i, eligible=i != 1,
+             account=dict(sales=2, realized=-100, ahead=-110), status="暫不採用")
+        for i in range(1, 6)
+    ]
+    prior = dict(entries=[rows[0].copy()], reviewed=rows, status="不採用")
+    out = adoption.recommend(prior)
+    assert out["reason"] == "首選 #2、第一備選 #3、第二備選 #4"
+    assert [x["number"] for x in out["entries"]] == [1, 2, 3, 4]
+    assert out["entries"][0]["status"] == "暫不採用"
+    assert "落後" in out["entries"][1]["reason"]
+    assert len(out["reviewed"]) == 5
+    assert adoption.recommend(dict(entries=[], status="不採用"))["status"] == "不採用"
